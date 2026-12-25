@@ -1,0 +1,89 @@
+import type { ManagedProcess } from "./types";
+
+export interface ServiceConfig {
+  name: string;
+  program: string;
+  args: string;
+  cwd: string;
+  env: Record<string, string>;
+  restart_policy: "never" | "always" | "on_failure";
+}
+
+export interface ConfigSnapshot {
+  revision: string;
+  apps: ServiceConfig[];
+  message: string;
+}
+
+type Reply = { id: number; ok: boolean; data?: unknown; error?: string };
+interface WebView {
+  postMessage(message: { id: number; method: string; payload: object }): void;
+  addEventListener(type: "message", handler: (event: MessageEvent<Reply>) => void): void;
+}
+
+const host = (window as Window & { chrome?: { webview?: WebView } }).chrome?.webview;
+const pending = new Map<number, (reply: Reply) => void>();
+let nextId = 1;
+
+host?.addEventListener("message", ({ data }) => pending.get(data.id)?.(data));
+
+function call<T>(method: string, payload: object = {}): Promise<T> {
+  return new Promise((resolve, reject) => {
+    if (!host) return reject(new Error("请使用 OxMgr 桌面程序打开服务面板。"));
+    const id = nextId++;
+    const timer = window.setTimeout(() => {
+      pending.delete(id);
+      reject(new Error("桌面程序响应超时，请刷新配置并核对服务状态。"));
+    }, 180000);
+    pending.set(id, (result) => {
+      window.clearTimeout(timer);
+      pending.delete(id);
+      if (result.ok) resolve(result.data as T);
+      else reject(new Error(result.error || "操作失败，请检查管理器日志。"));
+    });
+    try {
+      host.postMessage({ id, method, payload });
+    } catch (error) {
+      window.clearTimeout(timer);
+      pending.delete(id);
+      reject(error);
+    }
+  });
+}
+
+export const desktop = {
+  load: () => call<ConfigSnapshot>("load"),
+  save: (revision: string, original: string, app: ServiceConfig) =>
+    call<ConfigSnapshot>("save", { revision, original, app }),
+  action: (revision: string, name: string, action: "start" | "stop" | "restart") =>
+    call<{ message: string }>("action", { revision, name, action }),
+  pick: (kind: "program" | "directory") => call<string>(kind),
+};
+
+export function errorText(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function mergedServices(live: ManagedProcess[], apps: ServiceConfig[]): ManagedProcess[] {
+  const names = new Set(live.map((p) => p.name));
+  const configured = new Map(apps.map((app) => [app.name, app]));
+  const items: ManagedProcess[] = live.map((p) => {
+    const entry = configured.get(p.name);
+    if (entry && p.status === "stopped") {
+      return { ...p, configured: true, command: entry.program, args: entry.args ? [entry.args] : [], cwd: entry.cwd };
+    }
+    return { ...p, configured: !!entry };
+  });
+  for (const [index, app] of apps.entries()) {
+    if (names.has(app.name)) continue;
+    items.push({
+      id: -(index + 1), name: app.name, command: app.program, args: app.args ? [app.args] : [],
+      configured: true, cwd: app.cwd, pid: null, namespace: null, status: "stopped", desired_state: "stopped",
+      cpu_percent: 0, memory_bytes: 0, restart_count: 0, max_restarts: 0, last_exit_code: null,
+      stdout_log: "", stderr_log: "", health_status: "unknown", last_health_error: null, last_error: null,
+      last_started_at: null, last_stopped_at: null, cluster_mode: false, cluster_instances: null,
+      watch: false, cron_restart: null,
+    });
+  }
+  return items;
+}
