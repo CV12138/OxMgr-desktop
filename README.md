@@ -48,6 +48,7 @@
 
 ## 文档与反馈
 
+- [开发路线与进度](ROADMAP.md) 记录架构验证、功能计划和下次发布前的必备项。
 - [服务配置指南](docs/configuration.md) 包含 Redis、MinIO、脚本示例和运行目录说明。
 - [安装验证与故障排查](docs/verification.md) 说明如何测试启停、日志和配置变更。
 - [数据库停机验证](docs/database-shutdown.md) 记录 MySQL、PostgreSQL 的原生停机测试及限制。

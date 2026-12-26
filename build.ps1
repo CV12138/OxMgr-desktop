@@ -103,7 +103,7 @@ function New-DesktopPackage([string]$target) {
         Copy-Item "web/node_modules/$lib/LICENSE" "$target\licenses\$(Split-Path $lib -Leaf).txt"
     }
     Copy-Item -LiteralPath 'README.md' -Destination $target
-    foreach ($name in 'LICENSE','LICENSE.txt','LICENSE.md','NOTICE','NOTICE.md','CONTRIBUTING.md','SECURITY.md') {
+    foreach ($name in 'LICENSE','LICENSE.txt','LICENSE.md','NOTICE','NOTICE.md','CONTRIBUTING.md','SECURITY.md','ROADMAP.md') {
         if (Test-Path -LiteralPath $name -PathType Leaf) { Copy-Item -LiteralPath $name -Destination $target }
     }
     $docs = Join-Path $PSScriptRoot 'docs'
