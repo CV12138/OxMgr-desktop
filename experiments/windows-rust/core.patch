@@ -1,0 +1,33 @@
+diff --git a/src/env_expand.rs b/src/env_expand.rs
+index b9074b7..2af9241 100644
+--- a/src/env_expand.rs
++++ b/src/env_expand.rs
+@@ -55,2 +55,4 @@ where
+-            out.push(c as char);
+-            i += 1;
++            let text = &value[i..];
++            let len = text.find('$').unwrap_or(text.len());
++            out.push_str(&text[..len]);
++            i += len;
+diff --git a/src/main.rs b/src/main.rs
+index 389e008..355a5cd 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -6,0 +7,3 @@
++#![cfg_attr(windows, windows_subsystem = "windows")]
++
++mod desktop;
+@@ -36,0 +40,10 @@ use crate::config::AppConfig;
++fn main() -> Result<()> {
++    desktop::prepare()?;
++    match std::env::args_os().nth(1) {
++        None => desktop::window(false),
++        Some(arg) if arg == "--verify-panel" => desktop::window(true),
++        Some(arg) if arg == "--verify-core" => desktop::verify(),
++        _ => cli_main(),
++    }
++}
++
+@@ -38 +51 @@ use crate::config::AppConfig;
+-async fn main() -> Result<()> {
++async fn cli_main() -> Result<()> {

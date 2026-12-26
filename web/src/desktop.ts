@@ -17,11 +17,13 @@ export interface ConfigSnapshot {
 
 type Reply = { id: number; ok: boolean; data?: unknown; error?: string };
 interface WebView {
+  supportsUpdates?: boolean;
   postMessage(message: { id: number; method: string; payload: object }): void;
   addEventListener(type: "message", handler: (event: MessageEvent<Reply>) => void): void;
 }
 
-const host = (window as Window & { chrome?: { webview?: WebView } }).chrome?.webview;
+const browser = window as Window & { oxDesktop?: WebView; chrome?: { webview?: WebView } };
+const host = browser.oxDesktop ?? browser.chrome?.webview;
 const pending = new Map<number, (reply: Reply) => void>();
 let nextId = 1;
 
@@ -52,6 +54,12 @@ function call<T>(method: string, payload: object = {}): Promise<T> {
 }
 
 export const desktop = {
+  supportsUpdates: !!host && host.supportsUpdates !== false,
+  checkUpdates: (manual: boolean) =>
+    call<{ status: "available" | "current" | "unavailable" | "skipped"; version?: string }>(
+      manual ? "checkUpdatesNow" : "checkUpdates",
+    ),
+  openRelease: () => call<boolean>("openRelease"),
   load: () => call<ConfigSnapshot>("load"),
   save: (revision: string, original: string, app: ServiceConfig) =>
     call<ConfigSnapshot>("save", { revision, original, app }),
