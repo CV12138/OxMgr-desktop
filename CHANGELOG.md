@@ -1,0 +1,17 @@
+# 更新记录
+
+[返回首页](README.md) · [开发路线](ROADMAP.md) · [正式发行包](https://github.com/CV12138/OxMgr-desktop/releases)
+
+## 尚未发布
+
+- 桌面版增加更新检测。启动后异步查询 GitHub 正式版，自动请求间隔至少 24 小时，也可手动检查。发现新版本时在右下角提示，点击后用默认浏览器查看发布说明。
+- 构建完成后核对 ZIP 成员、空白清单、文档链接和 SHA-256。安装包附带路线图、更新记录与贡献指南。
+- 新增独立的 [Rust 架构验证](docs/architecture.md)，实现单 EXE 的只读实验和跨版本状态回读。正式包继续使用 C# 宿主和 OxMgr 0.7.0。
+
+## [v0.1.0](https://github.com/CV12138/OxMgr-desktop/releases/tag/v0.1.0)
+
+首个 Windows x64 免安装版本，使用 OxMgr 0.7.0。
+
+- WebView2 中文面板支持添加、编辑、按需启停和重启服务，提供实时日志和历史。
+- 服务配置保存在 `oxfile.toml`，保存后下次启动或重启生效。
+- 提供 Redis 专用停机流程、端口冲突提示、重复打开和按范围退出。MySQL 与 PostgreSQL 暂未接管。

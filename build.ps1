@@ -103,9 +103,7 @@ function New-DesktopPackage([string]$target) {
         Copy-Item "web/node_modules/$lib/LICENSE" "$target\licenses\$(Split-Path $lib -Leaf).txt"
     }
     Copy-Item -LiteralPath 'README.md' -Destination $target
-    foreach ($name in 'LICENSE','LICENSE.txt','LICENSE.md','NOTICE','NOTICE.md','CONTRIBUTING.md','SECURITY.md','ROADMAP.md') {
-        if (Test-Path -LiteralPath $name -PathType Leaf) { Copy-Item -LiteralPath $name -Destination $target }
-    }
+    Copy-Item -LiteralPath 'LICENSE','CONTRIBUTING.md','CHANGELOG.md','ROADMAP.md' -Destination $target
     $docs = Join-Path $PSScriptRoot 'docs'
     Get-ChildItem -LiteralPath $docs -File -Recurse | Where-Object Extension -in '.md','.png','.svg','.jpg','.webp' |
         ForEach-Object {
@@ -126,7 +124,7 @@ function New-DesktopPackage([string]$target) {
     $file = [IO.File]::Create("$PWD\.deps\desktop.ico")
     try { $icon.Save($file) } finally { $file.Dispose(); $icon.Dispose(); $font.Dispose(); $brush.Dispose(); $g.Dispose(); $bitmap.Dispose() }
 
-    $common = @('/nologo','/codepage:65001','/platform:x64','/optimize+','/r:System.Web.Extensions.dll','/r:netstandard.dll',"/r:$target\Tomlyn.dll")
+    $common = @('/nologo','/codepage:65001','/platform:x64','/optimize+','/r:System.Web.Extensions.dll','/r:System.Net.Http.dll','/r:netstandard.dll',"/r:$target\Tomlyn.dll")
     $resources = foreach ($asset in 'index.html','assets/app.js','assets/app.css','favicon.svg') {
         "/resource:web/dist/$asset,$asset"
     }
@@ -136,7 +134,7 @@ function New-DesktopPackage([string]$target) {
         $testDir = New-Item -ItemType Directory -Path ".lab\test-$([DateTime]::Now.Ticks)" -Force
         Copy-Item "$target\Tomlyn.dll","$target\oxmgr.exe" -Destination $testDir
         $testSources = Get-ChildItem -Path 'src\*.cs' -File | Where-Object Name -notin @('Desktop.cs', 'Dialogs.cs') | ForEach-Object FullName
-        & $csc @common /define:OXDESKTOP_TEST /target:exe "/out:$testDir\Smoke.exe" tests\Smoke.cs @testSources
+        & $csc @common /define:OXDESKTOP_TEST /target:exe "/out:$testDir\Smoke.exe" tests\Smoke.cs tests\UpdateChecks.cs @testSources
         if ($LASTEXITCODE) { throw 'Test compilation failed' }
         if ($TestRedis) { & "$testDir\Smoke.exe" $TestRedis } else { & "$testDir\Smoke.exe" }
         if ($LASTEXITCODE) { throw 'Smoke test failed' }
@@ -151,6 +149,7 @@ try {
     Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
     $digest = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
     "$digest  $([IO.Path]::GetFileName($zip))" | Set-Content -LiteralPath "$zip.sha256" -Encoding Ascii
+    & "$PSScriptRoot\scripts\test-package.ps1" -Zip $zip
     Get-Item -LiteralPath $zip, "$zip.sha256" | Select-Object FullName,Length
     if ($PackageOnly) { return }
 

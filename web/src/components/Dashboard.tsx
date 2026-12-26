@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { desktop, errorText, mergedServices, type ConfigSnapshot } from "../desktop";
 import { ServiceEditor } from "./ServiceEditor";
+import { useUpdates } from "./Updates";
 import { api } from "../api";
 import { clockTime, formatBytes, formatPercent, ISSUE_STATUSES, sparkline } from "../format";
 import type { Action, BusEvent, ManagedProcess, Session } from "../types";
@@ -33,6 +34,7 @@ function lastRunFailed(process: ManagedProcess): boolean {
 
 export function Dashboard({ session, onSignedOut }: { session: Session; onSignedOut: () => void }) {
   const live = useLive(onSignedOut);
+  const updates = useUpdates();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [grouped, setGrouped] = useState(false);
@@ -253,6 +255,7 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
         <div className="page-head">
           <h1>本机服务</h1>
           <div className="config-actions">
+            {updates.button}
             <span className="meta">oxfile.toml</span>
             <button className="btn btn-sm" type="button" disabled={loading || busy.size > 0}
               title="读取手动修改的配置，不会启动或重启服务" onClick={() => void reloadConfig()}>
@@ -386,6 +389,7 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
       {confirm && <ConfirmDialog confirm={confirm} onClose={() => setConfirm(null)} />}
 
       <div className="toasts" role="status" aria-live="polite">
+        {updates.notice}
         {toasts.map((t) => (
           <div key={t.id} className={`toast${t.bad ? " bad" : ""}`}>
             <span>{t.text}</span>

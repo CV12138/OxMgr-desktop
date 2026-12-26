@@ -35,6 +35,7 @@ internal static class Smoke
         if (TcpPorts.Owner(Portable.ControlPort) != 0 || TcpPorts.Owner(Portable.PanelPort) != 0 || File.Exists(Portable.Config))
             throw new InvalidOperationException("请在单独的空白测试目录且两个测试端口空闲时运行。");
         Portable.Prepare();
+        UpdateChecks.Run();
         Assert(Configuration.Read().Apps.Count == 0, "first launch without registered services");
         File.WriteAllText(Portable.Config, "version = 1\r\napps = []\r\n");
         Assert(Configuration.Read().Apps.Count == 0, "empty TOML array accepted");

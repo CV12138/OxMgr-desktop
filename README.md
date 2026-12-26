@@ -49,10 +49,13 @@
 ## 文档与反馈
 
 - [开发路线与进度](ROADMAP.md) 记录架构验证、功能计划和下次发布前的必备项。
+- [架构验证](docs/architecture.md) 记录 Rust 单文件原型、兼容性实验与迁移条件。当前正式版继续使用 C# 和 WebView2。
 - [服务配置指南](docs/configuration.md) 包含 Redis、MinIO、脚本示例和运行目录说明。
 - [安装验证与故障排查](docs/verification.md) 说明如何测试启停、日志和配置变更。
 - [数据库停机验证](docs/database-shutdown.md) 记录 MySQL、PostgreSQL 的原生停机测试及限制。
 - [从源码构建](docs/development.md) 说明如何生成本地运行目录和干净的 ZIP。
+- [更新记录](CHANGELOG.md) 区分正式版和开发分支。开发分支启动后会异步查询 GitHub 正式版本，详见[更新检测](docs/verification.md#更新检测)。
+- [贡献指南](CONTRIBUTING.md) 和[发布前检查清单](docs/release-checklist.md) 介绍测试、反馈与发布流程。
 
 欢迎通过 [GitHub Issues](https://github.com/CV12138/OxMgr-desktop/issues) 分享使用场景或反馈问题。请注明 Windows、桌面版和 OxMgr 引擎版本，并附上复现步骤和脱敏后的报错。
 

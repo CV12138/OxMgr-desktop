@@ -41,3 +41,23 @@ Set-Location OxMgr-desktop
 `src\` 中的 C# 代码负责 WinForms 窗口、WebView2、配置校验以及 OxMgr 进程控制。`web\` 基于上游 React 面板，静态资源由 Vite 构建后嵌入桌面 EXE。实时状态和日志仍来自 OxMgr。表单和启停操作依赖桌面程序提供的消息接口，请在完整桌面窗口中验证这些交互。
 
 提交修改前运行 `.\build.ps1 -Test`，再按[安装验证](verification.md)从 ZIP 解压到新目录检查首次运行。对外提供的包应只含空白清单、程序、依赖、文档和许可文件。
+
+## 同步上游和验证发行包
+
+在源码根目录使用 PowerShell 7.2 或更新版本运行下列命令。脚本通过 GitHub 公共接口检查上游标签是否仍对应实验锁定的提交，列出版本差异和涉及的模块。它只读取上游信息，更新版本由维护者审核后提交。
+
+```powershell
+.\scripts\check-upstream.ps1
+.\scripts\check-upstream.ps1 -Target master
+.\experiments\windows-rust\verify.ps1
+```
+
+默认比较最新正式版，也可用 `-Target` 指定标签或完整提交。升级时先审查差异，尤其是状态格式、IPC、生命周期和面板协议。同步更新 `experiments/windows-rust/upstream.json`、补丁和 Cargo 锁文件，在独立目录执行[架构验证](architecture.md)。稳定宿主升级时另行核对引擎接口、版本检查、官方下载地址、压缩包和 EXE 的 SHA-256。任一兼容性检查失败时不要替换稳定引擎。
+
+构建结束后自动检查发行包，具体项目见[发布前检查清单](release-checklist.md)。从 GitHub 下载后也可以手工运行以下命令。
+
+```powershell
+.\scripts\test-package.ps1 -Zip .\release\OxMgr-Desktop-win-x64.zip
+```
+
+此脚本验证当前源码对应的发行包。旧版本包含的文件可能不同，请按对应标签的校验值和说明验证。

@@ -36,6 +36,11 @@ table.procs { min-width: 700px; }
 .toasts { z-index: 270; max-height: 65vh; overflow-y: auto; }
 .toast { white-space: pre-wrap; overflow-wrap: anywhere; display: flex; align-items: flex-start; gap: 12px; }
 .toast .icon-btn { flex: none; height: 24px; width: 24px; }
+.toast.update { align-items: center; border-left: 3px solid var(--accent); }
+.update-details { display: grid; gap: 4px; min-width: 0; }
+.update-link { color: var(--accent); background: none; border: 0; padding: 0; text-align: left; font: inherit; cursor: pointer; }
+.update-link:hover { text-decoration: underline; }
+.check-update { min-width: 90px; }
 .service-editor { max-height: calc(100vh - 32px); width: min(650px, 100%); padding: 20px 24px; overflow: hidden; }
 .service-editor > .edit-head, .service-editor .dialog-actions { flex-shrink: 0; }
 .edit-scroll { min-height: 0; overflow-y: auto; margin: 0 -10px 0 -2px; padding: 2px 10px 2px 2px; }

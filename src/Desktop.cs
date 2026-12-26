@@ -66,6 +66,7 @@ namespace OxDesktop
     internal sealed class Desktop : Form
     {
         private readonly Manager manager = new Manager();
+        private readonly Updates updates = new Updates();
         private readonly WebView2 view = new WebView2();
         private readonly Label status = new Label();
         private readonly SemaphoreSlim work = new SemaphoreSlim(1, 1);
@@ -204,7 +205,8 @@ namespace OxDesktop
                     e.Response = environment.CreateWebResourceResponse(body, 200, "OK",
                         "Content-Type: " + type + "; charset=utf-8\r\nCache-Control: no-store\r\n" +
                         "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-                        "font-src 'self' data:; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:47931; base-uri 'none'; frame-ancestors 'none'");
+                        "font-src 'self' data:; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:" +
+                        Portable.PanelPort + "; base-uri 'none'; frame-ancestors 'none'");
                     return;
                 }
             }
@@ -216,27 +218,40 @@ namespace OxDesktop
             if (e.Source != Portable.Origin || closing) return;
             var core = view.CoreWebView2;
             int id = 0;
-            await work.WaitAsync();
+            bool acquired = false;
             try
             {
-                if (closing || IsDisposed) return;
                 var request = Portable.Json.Deserialize<Request>(e.WebMessageAsJson);
                 id = request.id;
                 object data;
-                if (request.method == "program" || request.method == "directory")
+                if (request.method == "checkUpdates" || request.method == "checkUpdatesNow")
                 {
-                    await Task.Yield();
-                    data = Browse(request.method);
+                    data = await Task.Run(() => updates.Check(request.method == "checkUpdatesNow"));
                 }
-                else data = await Task.Run(() => Dispatch(request));
-                core.PostWebMessageAsJson(Portable.Json.Serialize(new { id, ok = true, data }));
+                else if (request.method == "openRelease")
+                {
+                    data = await Task.Run(() => updates.OpenRelease());
+                }
+                else
+                {
+                    await work.WaitAsync();
+                    acquired = true;
+                    if (closing || IsDisposed) return;
+                    if (request.method == "program" || request.method == "directory")
+                    {
+                        await Task.Yield();
+                        data = Browse(request.method);
+                    }
+                    else data = await Task.Run(() => Dispatch(request));
+                }
+                if (!IsDisposed) core.PostWebMessageAsJson(Portable.Json.Serialize(new { id, ok = true, data }));
             }
             catch (Exception ex)
             {
                 Portable.Log("请求失败 " + ex.GetType().Name);
                 if (!IsDisposed) core.PostWebMessageAsJson(Portable.Json.Serialize(new { id, ok = false, error = ex.Message }));
             }
-            finally { work.Release(); }
+            finally { if (acquired) work.Release(); }
         }
 
         private object Dispatch(Request request)
