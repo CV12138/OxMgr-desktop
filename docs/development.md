@@ -62,6 +62,12 @@ Set-Location OxMgr-desktop
 
 此脚本验证当前源码对应的发行包。旧版本包含的文件可能不同，请按对应标签的校验值和说明验证。
 
+## 服务停机回归
+
+[单机 MinIO 验证](verification.md#minio)使用独立的 `scripts/test-minio.ps1`。本机提供可信的服务端和客户端程序，不需要传入已有数据目录、别名或口令。此项测试不会进入发行包或常规 CI。
+
+[Qdrant 停机验证](verification.md#qdrant)使用 Python 标准库。检查脚本的退出码以及 HTTP 服务器的停机日志。数据读回成功并不代表在途请求能够完成。
+
 ## GitHub Actions
 
 [Windows 工作流](https://github.com/CV12138/OxMgr-desktop/actions/workflows/windows.yml)在主分支推送和拉取请求时分别验证 C# 和 Rust。普通运行只有读取代码的权限，C# 候选包与 SHA-256 作为构建产物保留七天。Rust 任务跑隔离窗口，但不下载 Redis 或上传预览二进制。发布前在本机补做 Redis 测试。

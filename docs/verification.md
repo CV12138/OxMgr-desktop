@@ -48,6 +48,34 @@
 
 已在 Redis 5.0.14.1 上验证认证、`PING`、重启、`SHUTDOWN SAVE`、RDB 文件生成和端口释放。测试目录可能含临时口令及状态文件，请勿上传。
 
+## MinIO
+
+2026-12-27 在 Windows x64 上使用 MinIO `RELEASE.2024-09-22T00-33-43Z` 和 [mc `RELEASE.2025-08-13T08-35-41Z`](https://github.com/minio/mc/releases/tag/RELEASE.2025-08-13T08-35-41Z) 进行单机隔离测试。使用 PowerShell 7.2 以上版本和已核验来源的本机程序，在源码根目录运行。
+
+```powershell
+.\scripts\test-minio.ps1 -Server 'C:\tools\minio\minio.exe' -Client 'C:\tools\minio\mc.exe'
+```
+
+脚本将两个 EXE 复制到全新的 `.lab` 子目录。测试使用随机凭据、临时别名、独立配置和数据目录，预留 39000 和 39001 两个端口，禁用浏览器控制台。该版本的 API 同时监听 `127.0.0.1` 和 `::1`。执行客户端操作前核对进程路径、端口和 PID。
+
+1. 写入 1 MiB 随机对象。用错误口令请求停机，客户端报告认证错误，原进程仍可查询对象。
+2. 正确认证后执行 `mc admin service stop oxprobe`，进程退出码为 0，端口释放。
+3. 同一数据目录重新启动，下载对象，SHA-256 与原文件一致。再次原生停机，退出码为 0，端口释放。
+
+两轮服务端正常日志都写入 `stderr`，`stdout` 为空。此结论仅适用于上述单机、无并发写入场景。未测试集群、活跃上传或停机超时。桌面通用停止和重启仍可能强制结束服务。
+
+## Qdrant
+
+2026-12-27 在 Windows x64 使用 [Qdrant v1.21.0](https://github.com/qdrant/qdrant/releases/tag/v1.21.0) 的 MSVC 构建和 Python 3.14 标准库验证。在源码根目录运行下列命令，传入已核验来源的服务端 EXE。
+
+```powershell
+py -3 -I scripts/test-qdrant.py C:\tools\qdrant\qdrant.exe
+```
+
+脚本创建全新的 `.lab` 子目录和隐藏的独立控制台，禁用集群与遥测，核对回环端口 39333 和 39334 的归属。写入四维向量和中文载荷并等待提交，核对记录。只有目标进程和辅助进程独占该控制台时才发送 Ctrl+C。再次启动后读回同一条记录。两轮退出码均为 0，端口释放，向量、ID 和载荷一致。
+
+**暂未通过安全停机验收。** 两次都记录 `SIGINT received; starting forced shutdown`。[Qdrant HTTP 入口](https://github.com/qdrant/qdrant/blob/v1.21.0/src/actix/mod.rs)使用 Actix 默认信号处理。[actix-server 2.7.0](https://docs.rs/crate/actix-server/2.7.0/source/src/signals.rs) 在 Windows 下将 Ctrl+C 映射为 `OsInt`，对应 `graceful: false`。这说明 HTTP 层不会等待所有在途请求完成。读取成功仅覆盖已确认的写入和空闲关机。应用仍需先停止接收请求并确认所有写入已完成，桌面版尚无此保障。
+
 ## 为什么保存配置不会启动服务
 
 以下结果在 Windows x64 上使用独立的 OxMgr 0.7.0 实例及两个测试进程验证。

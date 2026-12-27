@@ -84,8 +84,8 @@
 - [x] 统一服务适配接口（Rust 预览版的启动前检查、就绪确认和停止流程）
 - [ ] MySQL 正常启停接入
 - [ ] PostgreSQL 正常启停接入
-- [ ] MinIO 停机安全验证
-- [ ] Qdrant 停机安全验证
+- [x] [MinIO 停机安全验证](docs/verification.md#minio)（隔离单机、原生管理命令，尚未接入桌面）
+- [ ] [Qdrant 停机安全验证](docs/verification.md#qdrant)（空闲时读回通过，Windows 下 Ctrl+C 不等待 HTTP 请求完成）
 - [ ] Nacos 启停适配
 - [ ] 自定义启动与停止命令
 - [ ] 自定义停止超时时间
