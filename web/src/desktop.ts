@@ -1,6 +1,9 @@
 import type { ManagedProcess } from "./types";
 
 export interface ServiceConfig {
+  pending?: boolean;
+  namespace?: string;
+  start_order?: number | null;
   name: string;
   program: string;
   args: string;
@@ -17,6 +20,7 @@ export interface ConfigSnapshot {
 
 type Reply = { id: number; ok: boolean; data?: unknown; error?: string };
 interface WebView {
+  supportsManagement?: boolean;
   supportsUpdates?: boolean;
   postMessage(message: { id: number; method: string; payload: object }): void;
   addEventListener(type: "message", handler: (event: MessageEvent<Reply>) => void): void;
@@ -54,6 +58,13 @@ function call<T>(method: string, payload: object = {}): Promise<T> {
 }
 
 export const desktop = {
+  management: host?.supportsManagement === true,
+  windowReady: () => call("windowReady"),
+  exportLogs: (text: string) => call<boolean>("exportLogs", { text }),
+  exitState: () => call<{ all: string[]; owned: string[] }>("exitState"),
+  closeWindow: () => call("closeWindow"),
+  exit: (scope: "all" | "owned") => call("exit", { scope }),
+  remove: (revision: string, name: string) => call<ConfigSnapshot>("remove", { revision, name }),
   supportsUpdates: !!host && host.supportsUpdates !== false,
   checkUpdates: (manual: boolean) =>
     call<{ status: "available" | "current" | "unavailable" | "skipped"; version?: string }>(
@@ -77,21 +88,26 @@ export function mergedServices(live: ManagedProcess[], apps: ServiceConfig[]): M
   const configured = new Map(apps.map((app) => [app.name, app]));
   const items: ManagedProcess[] = live.map((p) => {
     const entry = configured.get(p.name);
+    const namespace = entry?.namespace === undefined ? p.namespace : entry.namespace || null;
     if (entry && p.status === "stopped") {
-      return { ...p, configured: true, command: entry.program, args: entry.args ? [entry.args] : [], cwd: entry.cwd };
+      return { ...p, namespace, configured: true, command: entry.program, args: entry.args ? [entry.args] : [], cwd: entry.cwd };
     }
-    return { ...p, configured: !!entry };
+    return { ...p, namespace, configured: !!entry, pending: !!entry?.pending && p.status === "running" };
   });
   for (const [index, app] of apps.entries()) {
     if (names.has(app.name)) continue;
     items.push({
       id: -(index + 1), name: app.name, command: app.program, args: app.args ? [app.args] : [],
-      configured: true, cwd: app.cwd, pid: null, namespace: null, status: "stopped", desired_state: "stopped",
+      configured: true, cwd: app.cwd, pid: null, namespace: app.namespace || null, status: "stopped", desired_state: "stopped",
       cpu_percent: 0, memory_bytes: 0, restart_count: 0, max_restarts: 0, last_exit_code: null,
       stdout_log: "", stderr_log: "", health_status: "unknown", last_health_error: null, last_error: null,
       last_started_at: null, last_stopped_at: null, cluster_mode: false, cluster_instances: null,
       watch: false, cron_restart: null,
     });
+  }
+  if (desktop.management) {
+    const order = new Map(apps.map((app, index) => [app.name, app.start_order ?? index]));
+    items.sort((a, b) => (order.get(a.name) ?? Infinity) - (order.get(b.name) ?? Infinity));
   }
   return items;
 }

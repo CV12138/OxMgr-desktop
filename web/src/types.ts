@@ -5,6 +5,7 @@ export type HealthStatus = "unknown" | "healthy" | "unhealthy";
 
 export interface ManagedProcess {
   configured?: boolean;
+  pending?: boolean;
   id: number;
   name: string;
   command: string;
@@ -87,6 +88,7 @@ export interface BusEvent {
 export interface LogLine {
   /** Monotonic key for React lists. */
   key: number;
+  stamp?: string;
   time: string;
   text: string;
   stream: "stdout" | "stderr";

@@ -1,0 +1,218 @@
+function Test-Lifecycle {
+    $file = "$run\oxfile.toml"
+    $initial = Invoke-Bridge 'load'
+    $app = @{
+        name='probe'
+        program='ping.exe'
+        args='-t 127.0.0.1'
+        cwd='中文 目录'
+        env=@{HELLO='中文 $$100'}
+        restart_policy='never'
+    }
+    New-Item -ItemType Directory "$run\中文 目录" | Out-Null
+    $saved = Invoke-Bridge 'save' @{original='';revision=$initial.revision;app=$app}
+    Assert-True ((Invoke-Client @('list','--json')) -eq '[]') 'Saving must not register or start'
+    $text = Get-Content $file -Raw
+    $replacement = $text.Replace('[[apps]]',"[defaults]`nstop_timeout_secs = 1`n`n[[apps]]")
+    [IO.File]::WriteAllText($file,$replacement,$utf)
+    $conflict = Invoke-Bridge 'save' @{original='probe';revision=$saved.revision;app=$app} -Fail
+    Assert-True ($conflict.Contains('刷新') -and (Get-Content $file -Raw) -ceq $replacement) 'External file conflict'
+    $saved = Invoke-Bridge 'load'
+    $first = Invoke-Client @('start','probe') | ConvertFrom-Json
+    $live = Invoke-Bridge 'inspect'
+    $pid1 = $first.current.pid
+    Assert-True ($pid1 -gt 0 -and $live.Count -eq 1) 'Missing CLI live process'
+    $public = Invoke-RestMethod "http://127.0.0.1:$panelPort/api/processes"
+    Assert-True (!(($public | ConvertTo-Json -Depth 10).Contains('HELLO'))) 'HTTP exposes environment'
+    $write = Invoke-WebRequest "http://127.0.0.1:$panelPort/api/processes/probe/stop" -Method Post -SkipHttpErrorCheck
+    Assert-True ($write.StatusCode -eq 403) 'HTTP writes must be denied'
+    Invoke-Client @('daemon','stop') -Fail | Out-Null
+    Invoke-Client @('start','probe') -Fail | Out-Null
+    Invoke-Bridge 'remove' @{name='probe';revision=$saved.revision} -Fail | Out-Null
+    $app.name = 'bad-rename'
+    Invoke-Bridge 'save' @{original='probe';revision=$saved.revision;app=$app} -Fail | Out-Null
+    $app.name = 'probe'
+    $app.program = 'missing-program.exe'
+    $saved = Invoke-Bridge 'save' @{original='probe';revision=$saved.revision;app=$app}
+    Assert-True ($saved.apps[0].pending -eq $true) 'Missing pending marker'
+    Invoke-Client @('restart','probe') -Fail | Out-Null
+    Assert-True ((Invoke-Client @('status','probe') | ConvertFrom-Json).pid -eq $pid1) 'Failed restart interrupted previous process'
+    $app.program = 'ping.exe'
+    $app.env.HELLO = '修改后'
+    $saved = Invoke-Bridge 'save' @{original='probe';revision=$saved.revision;app=$app}
+    $second = Invoke-Client @('restart','probe') | ConvertFrom-Json
+    Assert-True ($second.current.pid -ne $pid1) 'Restart did not change PID'
+    Invoke-Bridge 'exit' @{expected=$live;stop=$live} -Fail | Out-Null
+    Assert-True ((Invoke-Client @('status','probe') | ConvertFrom-Json).pid -eq $second.current.pid) 'Stale exit snapshot was accepted'
+    $logs = Invoke-Client @('logs','probe') | ConvertFrom-Json
+    Assert-True ((Test-Path $logs.stdout) -and $logs.stdout.StartsWith($run.FullName)) 'Unexpected log path'
+    [IO.File]::WriteAllText($file,'broken = [',$utf)
+    Invoke-Client @('validate') -Fail | Out-Null
+    Invoke-Client @('stop','probe') | Out-Null
+    Copy-Item -LiteralPath "$file.bak" -Destination $file -Force
+    $saved = Invoke-Bridge 'load'
+    $app.program='mysqld.exe'
+    $app.name='blocked'
+    $saved = Invoke-Bridge 'save' @{original='probe';revision=$saved.revision;app=$app}
+    $blocked = Invoke-Client @('start','blocked') -Fail
+    Assert-True ($blocked.Contains('数据库')) 'Database guard not applied'
+    $saved = Invoke-Bridge 'remove' @{name='blocked';revision=$saved.revision}
+    Assert-True ($saved.apps.Count -eq 0 -and (Invoke-Client @('list','--json')) -eq '[]') 'Stale registration after rename or removal'
+    Write-Output 'PASS external edits, CLI coexistence, preflight, HTTP read-only, stale exit, broken file, database guard'
+    if ($TestRedis) {Test-RedisLifecycle}
+}
+
+function Test-RedisLifecycle {
+    $redisExe = (Resolve-Path -LiteralPath $TestRedis).Path
+    Assert-True ((Split-Path $redisExe -Leaf) -ieq 'redis-server.exe') 'Invalid test Redis binary'
+    $dir = New-Item -ItemType Directory "$run\redis"
+    $port = 38818
+    $password = [guid]::NewGuid().ToString('N')
+    $redisFile = "$dir\redis.conf"
+    $settings = "bind 127.0.0.1`nport $port`nrequirepass $password`ndir ./`ndbfilename isolated.rdb`nsave `"`"`n"
+    [IO.File]::WriteAllText($redisFile,$settings,$utf)
+    $app = @{
+        name='isolated-redis'
+        program=$redisExe
+        args='redis.conf'
+        cwd=$dir.FullName
+        env=@{TEMP="$dir\tmp";TMP="$dir\tmp"}
+        restart_policy='never'
+    }
+    $before = Invoke-Bridge 'load'
+    $saved = Invoke-Bridge 'save' @{original='';revision=$before.revision;app=$app}
+    $occupied = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,$port)
+    try {
+        $occupied.Start()
+        $failure = Invoke-Client @('start','isolated-redis') -Fail
+        Assert-True ($failure.Contains('占用')) 'Port check failed'
+    } finally { $occupied.Stop() }
+    $start = Invoke-Client @('start','isolated-redis') | ConvertFrom-Json
+    $redisPid = $start.current.pid
+    $owner = Get-NetTCPConnection -State Listen -LocalPort $port
+    Assert-True ($owner.OwningProcess -eq $redisPid -and $owner.LocalAddress -eq '127.0.0.1') 'Wrong Redis owner'
+    try {
+        [IO.File]::WriteAllText($redisFile,$settings.Replace($password,'invalid'),$utf)
+        $rejected = Invoke-Client @('stop','isolated-redis') -Fail
+        Assert-True ($rejected.Contains('认证失败') -and !$rejected.Contains($password)) 'Redis failed AUTH'
+        Assert-True ((Get-NetTCPConnection -State Listen -LocalPort $port).OwningProcess -eq $redisPid) 'Redis killed after AUTH failure'
+    } finally {
+        [IO.File]::WriteAllText($redisFile,$settings,$utf)
+    }
+    $restarted = Invoke-Client @('restart','isolated-redis') | ConvertFrom-Json
+    Assert-True ($restarted.current.pid -ne $redisPid -and (Get-Item "$dir\isolated.rdb").Length -gt 0) 'Redis restart failed to save'
+    Invoke-Client @('stop','isolated-redis') | Out-Null
+    Assert-True (!(Get-Process -Id $restarted.current.pid -ErrorAction SilentlyContinue)) 'Redis still running'
+    Assert-True (Test-Path "$dir\tmp") 'Missing local temp'
+    Invoke-Bridge 'remove' @{name='isolated-redis';revision=$saved.revision} | Out-Null
+    Write-Output 'PASS isolated Redis occupied port, authenticated PING, AUTH failure, SHUTDOWN SAVE, restart, local RDB'
+    $script:redisSettings = @{App=$app;Password=$password;Port=$port}
+}
+
+function Test-Recovery {
+    $data = $script:redisSettings
+    $saved = Invoke-Bridge 'load'
+    Invoke-Bridge 'save' @{original='';revision=$saved.revision;app=$data.App} | Out-Null
+    $started = Invoke-Client @('start','isolated-redis') | ConvertFrom-Json
+    $proc = Get-Process -Id $started.current.pid
+    $null = $proc.Handle
+    Assert-True ($proc.Path -eq $data.App.program) 'Wrong recovery test process'
+    Assert-True ((Get-TestDaemon).Id -eq $daemon.Id) 'Unexpected test daemon'
+    $state = "$run\state\state.json"
+    $before = (Get-FileHash $state).Hash
+    $client = [Net.Sockets.TcpClient]::new()
+    try {
+        $client.Connect('127.0.0.1',$data.Port)
+        $client.ReceiveTimeout = 3000
+        $stream = $client.GetStream()
+        $stream.ReadTimeout = 3000
+        $reader = [IO.StreamReader]::new($stream)
+        $auth = $utf.GetBytes("AUTH $($data.Password)`r`n")
+        $stream.Write($auth,0,$auth.Length)
+        Assert-True ($reader.ReadLine() -eq '+OK') 'Test recovery AUTH failed'
+        $set = $utf.GetBytes("SET recovery-test saved`r`n")
+        $stream.Write($set,0,$set.Length)
+        Assert-True ($reader.ReadLine() -eq '+OK') 'Failed to write isolated test key'
+        try {
+            $daemon.Kill()
+            Assert-True ($daemon.WaitForExit(5000)) 'Isolated daemon still running'
+            Assert-True (!$proc.HasExited) 'Redis unexpectedly terminated with daemon'
+            $errorText = Invoke-Client @('daemon','run') -Fail
+            Assert-True ($errorText.Contains("PID $($proc.Id)") -and !$proc.HasExited) 'Live PID guard failed'
+            Assert-True ((Get-FileHash $state).Hash -eq $before) 'State was overwritten despite live PID'
+        } finally {
+            if (!$proc.HasExited) {
+                $stop = $utf.GetBytes("SHUTDOWN SAVE`r`n")
+                $stream.Write($stop,0,$stop.Length)
+                Assert-True ($proc.WaitForExit(15000) -and $proc.ExitCode -eq 0) "Unexpected isolated Redis exit $($proc.ExitCode)"
+            }
+        }
+    } finally { $client.Dispose() }
+    $script:daemon = Start-Client @('daemon','run')
+    for ($i=0;$i -lt 40 -and !$daemon.HasExited;$i++) {
+        if (@(Get-Listeners).Count -eq 2) {break}
+        Start-Sleep -Milliseconds 100
+    }
+    Assert-True ((Get-TestDaemon).Id -eq $daemon.Id) 'Recovery daemon missing'
+    $live = Invoke-Bridge 'inspect'
+    Assert-True ($live.Count -eq 0 -and (Get-FileHash "$state.before-recovery").Hash -eq $before) 'Unwanted automatic launch or missing recovery backup'
+    $restored = Invoke-Client @('start','isolated-redis') | ConvertFrom-Json
+    Assert-True ((Get-NetTCPConnection -LocalPort $data.Port -State Listen).OwningProcess -eq $restored.current.pid) 'Wrong restored process'
+    $client = [Net.Sockets.TcpClient]::new('127.0.0.1',$data.Port)
+    try {
+        $stream = $client.GetStream()
+        $stream.ReadTimeout = 3000
+        $reader = [IO.StreamReader]::new($stream)
+        $read = $utf.GetBytes("AUTH $($data.Password)`r`nGET recovery-test`r`n")
+        $stream.Write($read,0,$read.Length)
+        Assert-True ($reader.ReadLine() -eq '+OK' -and $reader.ReadLine() -eq '$5' -and $reader.ReadLine() -eq 'saved') 'Redis did not recover the isolated key'
+    } finally { $client.Dispose() }
+    Stop-TestDaemon
+    $occupied = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,$panelPort)
+    try {
+        $occupied.Start()
+        $conflict = Invoke-Client @('daemon','run') -Fail
+        Assert-True ($conflict.Contains('面板端口已占用')) 'Panel conflict was ignored'
+    } finally { $occupied.Stop() }
+    Assert-True (!(Get-Listeners)) 'Test listeners leaked'
+    Write-Output 'PASS daemon crash isolation, live PID guard, state backup, cold start stays stopped, port conflict'
+}
+
+function Test-ExitScope {
+    $before = Invoke-Bridge 'load'
+    foreach ($name in 'external','owned') {
+        $app = @{
+            name=$name
+            program='ping.exe'
+            args='-t 127.0.0.1'
+            cwd=$run.FullName
+            env=@{}
+            restart_policy='never'
+        }
+        $before = Invoke-Bridge 'save' @{original='';revision=$before.revision;app=$app}
+    }
+    $external = Invoke-Client @('start','external') | ConvertFrom-Json
+    $managerId = $daemon.Id
+    foreach ($mode in 'owned','window','all') {
+        Set-Content "$run\verification.marker" $mode -Encoding utf8NoBOM
+        Invoke-Client @('--verify-window') | Out-Null
+        if ($mode -eq 'all') {
+            Assert-True ($daemon.WaitForExit(5000)) 'All services stopped but daemon remained'
+            Assert-True (!(Get-Process -Id $external.current.pid -ErrorAction SilentlyContinue)) 'External service survived stop-all'
+            break
+        }
+        Assert-True ((Get-TestDaemon).Id -eq $managerId) 'Daemon changed after closing window'
+        $live = Invoke-Bridge 'inspect'
+        Assert-True ($live.Count -eq 1 -and $live[0].pid -eq $external.current.pid) 'Wrong service stopped'
+        $owned = Invoke-Client @('status','owned') | ConvertFrom-Json
+        Assert-True ($owned.status -eq 'stopped' -and $owned.last_started_at) 'Missing owned service history'
+    }
+    Write-Output 'PASS reconnect, stop this window only, close window only, stop all and exit'
+    if (!$TestRedis) {return}
+    $script:daemon = Start-Client @('daemon','run')
+    for ($i=0;$i -lt 40 -and !$daemon.HasExited;$i++) {
+        if (@(Get-Listeners).Count -eq 2) {break}
+        Start-Sleep -Milliseconds 100
+    }
+    Assert-True ((Get-TestDaemon).Id -eq $daemon.Id) 'Failed to reopen test daemon'
+}

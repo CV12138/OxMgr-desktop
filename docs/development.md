@@ -52,7 +52,7 @@ Set-Location OxMgr-desktop
 .\experiments\windows-rust\verify.ps1
 ```
 
-默认比较最新正式版，也可用 `-Target` 指定标签或完整提交。升级时先审查差异，尤其是状态格式、IPC、生命周期和面板协议。同步更新 `experiments/windows-rust/upstream.json`、补丁和 Cargo 锁文件，在独立目录执行[架构验证](architecture.md)。稳定宿主升级时另行核对引擎接口、版本检查、官方下载地址、压缩包和 EXE 的 SHA-256。任一兼容性检查失败时不要替换稳定引擎。
+默认比较最新正式版，也可用 `-Target` 指定标签或完整提交。升级时先审查差异，尤其是状态格式、IPC、生命周期和面板协议。当前预览工程使用 `rust/upstream.json`、`rust/patches/desktop.patch` 和 `rust/Cargo.lock`。按[预览版开发指南](rust-preview.md)重新构建和验证。`experiments/windows-rust` 保留第二阶段原始基线。稳定宿主升级时另行核对引擎接口、版本检查、官方下载地址、压缩包和 EXE 的 SHA-256。任一兼容性检查失败时不要替换稳定引擎。
 
 构建结束后自动检查发行包，具体项目见[发布前检查清单](release-checklist.md)。从 GitHub 下载后也可以手工运行以下命令。
 
@@ -61,3 +61,9 @@ Set-Location OxMgr-desktop
 ```
 
 此脚本验证当前源码对应的发行包。旧版本包含的文件可能不同，请按对应标签的校验值和说明验证。
+
+## GitHub Actions
+
+[Windows 工作流](https://github.com/CV12138/OxMgr-desktop/actions/workflows/windows.yml)在主分支推送和拉取请求时分别验证 C# 和 Rust。普通运行只有读取代码的权限，C# 候选包与 SHA-256 作为构建产物保留七天。Rust 任务跑隔离窗口，但不下载 Redis 或上传预览二进制。发布前在本机补做 Redis 测试。
+
+正式发布另需授权。维护者可从已批准的稳定版本标签手动运行工作流并选择创建草稿。检查桌面版本、两项构建、校验和与标签提交后，仅创建草稿。按[发布清单](release-checklist.md)复核说明、产物和授权后再发布。普通推送、拉取请求和创建标签都不会自动发布。

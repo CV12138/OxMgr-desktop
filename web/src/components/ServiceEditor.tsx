@@ -38,10 +38,15 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
   const [program, setProgram] = useState(initial?.program ?? "");
   const [args, setArgs] = useState(initial?.args ?? "");
   const [cwd, setCwd] = useState(initial?.cwd ?? "");
+  const [group, setGroup] = useState(initial?.namespace ?? "");
+  const [order, setOrder] = useState(initial?.start_order?.toString() ?? "");
   const [policy, setPolicy] = useState<ServiceConfig["restart_policy"]>(initial?.restart_policy ?? "never");
   const [env, setEnv] = useState(() => envText(initial?.env ?? {}));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const locked = registered && !copying;
   const multiline = Object.values(initial?.env ?? {}).some((v) => /[\r\n]/.test(v));
   useModal(form, onClose, { dismissible: !busy, initialFocus: registered ? programField : nameField });
 
@@ -78,12 +83,13 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || removing) return;
     setBusy(true);
     setError("");
     try {
-      const config = await desktop.save(revision, initial?.name ?? "", {
+      const config = await desktop.save(revision, copying ? "" : initial?.name ?? "", {
         name: name.trim(), program: program.trim(), cwd: cwd.trim(), args: args.trim(),
+        ...(desktop.management ? { namespace: group.trim(), start_order: order === "" ? null : Number(order) } : {}),
         restart_policy: policy, env: multiline && initial ? initial.env : parseEnv(env),
       });
       onSaved(config);
@@ -99,19 +105,20 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
       <form className="dialog service-editor" ref={form} role="dialog" aria-modal="true" aria-labelledby="edit-title"
         autoComplete="off" onSubmit={submit} spellCheck={false}>
         <div className="edit-head">
-          <h2 id="edit-title">{initial ? "编辑服务" : "添加服务"}</h2>
+          <h2 id="edit-title">{copying ? "复制服务" : initial ? "编辑服务" : "添加服务"}</h2>
           <code className="version">oxfile.toml</code>
           <span className="spacer" />
           <button className="icon-btn" type="button" aria-label="关闭" disabled={busy} onClick={onClose}><CloseIcon /></button>
         </div>
         <div className="edit-scroll">
-        <fieldset className="edit-body" disabled={busy}>
+        <fieldset className="edit-body" disabled={busy || removing}>
+          {copying && <span className="hint">仅复制表单中的字段。请检查端口、数据目录和环境变量，避免与原服务共用数据。</span>}
           <div className="edit-pair">
             <div className="field">
               <label htmlFor="name">服务名称</label>
               <input id="name" ref={nameField} value={name} onChange={(e) => setName(e.target.value)}
-                required readOnly={registered} placeholder="例如 qdrant" />
-              <span className="hint">{registered ? "已在 OxMgr 登记，名称不可更改" : "英文字母、数字、短横线或下划线"}</span>
+                required readOnly={locked} placeholder="例如 qdrant" />
+              <span className="hint">{locked ? (desktop.management ? "请先停止服务再改名" : "已在 OxMgr 登记，名称不可更改") : "英文字母、数字、短横线或下划线"}</span>
             </div>
             <div className="field">
               <label htmlFor="policy">重启策略</label>
@@ -122,6 +129,17 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
               </select>
             </div>
           </div>
+          {desktop.management && <div className="edit-pair">
+            <div className="field">
+              <label htmlFor="namespace">服务分组</label>
+              <input id="namespace" value={group} onChange={(e) => setGroup(e.target.value)} placeholder="例如 存储" />
+            </div>
+            <div className="field">
+              <label htmlFor="start-order">列表顺序</label>
+              <input id="start-order" type="number" min="-2147483648" max="2147483647" step="1"
+                value={order} onChange={(e) => setOrder(e.target.value)} placeholder="数字越小越靠前，留空按文件顺序" />
+            </div>
+          </div>}
           <div className="field">
             <label htmlFor="program">程序路径</label>
             <div className="edit-path">
@@ -157,11 +175,30 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
         </fieldset>
         </div>
         {error && <div className="error-box" role="alert"><code>{error}</code></div>}
-        <div className="dialog-actions">
-          <span className="muted">仅保存配置，下次启动或重启时生效。</span>
+        {removing && initial ? <div className="dialog-actions">
+          <span className="muted">从列表移除 {initial.name}？保留程序、数据和日志。</span>
+          <button type="button" className="btn" disabled={busy} onClick={() => setRemoving(false)}>返回</button>
+          <button type="button" className="btn btn-danger" disabled={busy} onClick={async () => {
+            setBusy(true);
+            try { onSaved(await desktop.remove(revision, initial.name)); }
+            catch (err) { setError(errorText(err)); setRemoving(false); }
+            finally { setBusy(false); }
+          }}>确认删除</button>
+        </div> : <div className="dialog-actions">
+          {initial && !copying && <>
+            {desktop.management && <button type="button" className="btn btn-danger" disabled={busy || locked}
+              title={locked ? "请先停止服务" : "移除登记，保留数据"} onClick={() => setRemoving(true)}>删除</button>}
+            <button type="button" className="btn" disabled={busy} onClick={() => {
+              setName(initial.name + "-copy");
+              setCopying(true);
+              setError("");
+              requestAnimationFrame(() => nameField.current?.select());
+            }}>复制配置</button>
+          </>}
+          <span className="muted">保存后，下次启动或重启时生效。</span>
           <button type="button" className="btn" disabled={busy} onClick={onClose}>取消</button>
           <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? "校验中…" : "保存配置"}</button>
-        </div>
+        </div>}
       </form>
     </div>
   );

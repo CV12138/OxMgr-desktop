@@ -1,0 +1,223 @@
+use anyhow::{ensure, Context, Result};
+use std::{
+    env,
+    ffi::{OsStr, OsString},
+    io,
+    mem::size_of,
+    os::windows::{
+        ffi::{OsStrExt, OsStringExt},
+        io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    },
+    path::PathBuf,
+    ptr::{null, null_mut},
+};
+use windows_sys::Win32::{
+    Foundation::{
+        GetLastError, ERROR_ALREADY_EXISTS, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER,
+        WAIT_OBJECT_0, WAIT_TIMEOUT,
+    },
+    NetworkManagement::IpHelper::{
+        GetExtendedTcpTable, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
+    },
+    Networking::WinSock::AF_INET,
+    System::Threading::*,
+    UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK},
+};
+
+pub const CONTROL: u16 = if cfg!(feature = "verification") {
+    49930
+} else {
+    47930
+};
+pub const PANEL: u16 = CONTROL + 1;
+
+pub fn decode_log(bytes: &[u8]) -> String {
+    use windows_sys::Win32::Globalization::{MultiByteToWideChar, CP_OEMCP};
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.to_owned();
+    }
+    let mut wide = vec![0u16; bytes.len()];
+    let n = unsafe {
+        MultiByteToWideChar(
+            CP_OEMCP,
+            0,
+            bytes.as_ptr(),
+            bytes.len() as i32,
+            wide.as_mut_ptr(),
+            wide.len() as i32,
+        )
+    };
+    if n > 0 {
+        String::from_utf16_lossy(&wide[..n as usize])
+    } else {
+        String::from_utf8_lossy(bytes).into_owned()
+    }
+}
+
+pub fn isolate_stdio() {
+    use windows_sys::Win32::{
+        Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT},
+        System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE},
+    };
+    for slot in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        unsafe {
+            SetHandleInformation(GetStdHandle(slot), HANDLE_FLAG_INHERIT, 0);
+        }
+    }
+}
+
+pub fn wide(text: &str) -> Vec<u16> {
+    OsStr::new(text).encode_wide().chain(Some(0)).collect()
+}
+
+pub fn error(message: &str) {
+    unsafe {
+        MessageBoxW(
+            null_mut(),
+            wide(message).as_ptr(),
+            wide("OxMgr Desktop").as_ptr(),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
+pub fn window_event() -> Result<Option<OwnedHandle>> {
+    let file = env::current_exe()?.to_string_lossy().to_lowercase();
+    let name = wide(&format!(
+        r"Local\OxMgrDesktop-{}",
+        crate::hash::sha256_hex(file.as_bytes())
+    ));
+    unsafe {
+        let event = CreateEventW(null(), 0, 0, name.as_ptr());
+        let err = GetLastError();
+        ensure!(!event.is_null(), "无法建立窗口事件 ({err})");
+        let handle = OwnedHandle::from_raw_handle(event);
+        if err == ERROR_ALREADY_EXISTS {
+            ensure!(SetEvent(event) != 0, "无法激活已有窗口");
+            return Ok(None);
+        }
+        Ok(Some(handle))
+    }
+}
+
+pub fn wait_window(handle: &OwnedHandle) -> bool {
+    unsafe { WaitForSingleObject(handle.as_raw_handle(), INFINITE) == WAIT_OBJECT_0 }
+}
+
+pub fn owner(port: u16) -> Result<Option<u32>> {
+    let mut len = 0;
+    let mut table = Vec::<u32>::new();
+    for _ in 0..5 {
+        let addr = if table.is_empty() {
+            null_mut()
+        } else {
+            table.as_mut_ptr().cast()
+        };
+        let code = unsafe {
+            GetExtendedTcpTable(
+                addr,
+                &mut len,
+                0,
+                AF_INET.into(),
+                TCP_TABLE_OWNER_PID_LISTENER,
+                0,
+            )
+        };
+        if code == ERROR_INSUFFICIENT_BUFFER {
+            table.resize((len as usize).div_ceil(4), 0);
+            continue;
+        }
+        ensure!(
+            code == 0 && !table.is_empty(),
+            "无法读取本地监听端口 ({code})"
+        );
+        let n = table[0] as usize;
+        ensure!(
+            n <= (table.len() - 1) * 4 / size_of::<MIB_TCPROW_OWNER_PID>(),
+            "端口表不完整"
+        );
+        let rows = unsafe {
+            std::slice::from_raw_parts(table[1..].as_ptr().cast::<MIB_TCPROW_OWNER_PID>(), n)
+        };
+        let mut found = None;
+        for row in rows {
+            if matches!(row.dwLocalAddr, 0 | 0x0100007f)
+                && u16::from_be(row.dwLocalPort as u16) == port
+            {
+                ensure!(
+                    found.is_none_or(|p| p == row.dwOwningPid),
+                    "端口 {port} 存在多个监听进程"
+                );
+                found = Some(row.dwOwningPid);
+            }
+        }
+        return Ok(found);
+    }
+    anyhow::bail!("无法确认端口 {port} 的归属")
+}
+
+pub struct Process(OwnedHandle);
+
+impl Process {
+    pub fn open(pid: u32) -> Result<Option<Self>> {
+        let raw = unsafe {
+            OpenProcess(
+                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+                0,
+                pid,
+            )
+        };
+        if raw.is_null() {
+            let err = io::Error::last_os_error();
+            if err.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) {
+                return Ok(None);
+            }
+            return Err(err).with_context(|| format!("无法确认 PID {pid} 的归属"));
+        }
+        let child = Self(unsafe { OwnedHandle::from_raw_handle(raw) });
+        Ok(child.running()?.then_some(child))
+    }
+
+    pub fn running(&self) -> Result<bool> {
+        match unsafe { WaitForSingleObject(self.0.as_raw_handle(), 0) } {
+            WAIT_OBJECT_0 => Ok(false),
+            WAIT_TIMEOUT => Ok(true),
+            _ => Err(io::Error::last_os_error().into()),
+        }
+    }
+
+    pub fn successful(&self) -> Result<bool> {
+        let mut code = 0;
+        ensure!(
+            unsafe { GetExitCodeProcess(self.0.as_raw_handle(), &mut code) } != 0,
+            "无法确认退出状态"
+        );
+        Ok(code == 0)
+    }
+
+    pub fn path(&self) -> Result<PathBuf> {
+        let mut buf = vec![0u16; 32768];
+        let mut len = buf.len() as u32;
+        ensure!(
+            unsafe {
+                QueryFullProcessImageNameW(self.0.as_raw_handle(), 0, buf.as_mut_ptr(), &mut len)
+            } != 0,
+            "无法确认进程路径"
+        );
+        Ok(PathBuf::from(OsString::from_wide(&buf[..len as usize])))
+    }
+}
+
+pub fn verify_daemon() -> Result<u32> {
+    let pid = owner(CONTROL)?.context("管理器尚未启动")?;
+    ensure!(
+        owner(PANEL)? == Some(pid),
+        "端口 {CONTROL} 和 {PANEL} 不属于同一管理器"
+    );
+    let guard = Process::open(pid)?.context("管理器已退出")?;
+    ensure!(
+        guard.path()?.canonicalize()? == env::current_exe()?.canonicalize()?,
+        "端口 {CONTROL} 和 {PANEL} 正被其他程序或另一份 OxMgr 使用，请先从原目录安全退出管理器"
+    );
+    Ok(pid)
+}

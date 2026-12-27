@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
+import { desktop, errorText } from "../desktop";
 import { parseAnsi, stripAnsi } from "../ansi";
 import { readStored, writeStored } from "../format";
 import type { LogLine, ManagedProcess } from "../types";
@@ -23,8 +24,7 @@ interface Props {
 }
 
 export function ProcessLogs({ process, followLogs }: Props) {
-  const crashed = process.status === "crashed" || process.status === "errored";
-  const [stream, setStream] = useState<"stdout" | "stderr">(crashed ? "stderr" : "stdout");
+  const [stream, setStream] = useState<"stdout" | "stderr" | "both">("both");
   const [lines, setLines] = useState<LogLine[]>([]);
   const [filter, setFilter] = useState("");
   const [follow, setFollow] = useState(() => readBool(FOLLOW_KEY, true));
@@ -34,6 +34,8 @@ export function ProcessLogs({ process, followLogs }: Props) {
   const [jsonOverride, setJsonOverride] = useState<Record<string, boolean>>({});
   const [readError, setReadError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -46,21 +48,35 @@ export function ProcessLogs({ process, followLogs }: Props) {
     setReadError("");
 
     const unsubscribe = followLogs(process.name, (line) => {
-      if (line.stream !== stream) return;
-      if (pending) pending.push(line);
+      if (stream !== "both" && line.stream !== stream) return;
+      if (pending) {
+        pending.push(line);
+        if (pending.length > MAX_LINES) pending.shift();
+      }
       else setLines((prev) => [...prev, line].slice(-MAX_LINES));
     });
-    api
-      .tail(process.name, stream)
+    const unified = !!process.stdout_log && process.stdout_log === process.stderr_log;
+    const sources: LogLine["stream"][] = stream !== "both" ? [stream] : unified ? ["stdout"] : ["stdout", "stderr"];
+    void Promise.all(sources.map((source) => api
+      .tail(process.name, source)
       .catch((err) => {
         if (!cancelled) setReadError("读取日志失败，" + (err instanceof Error ? err.message : String(err)));
         return [] as LogLine[];
-      })
-      .then((tail) => {
+      })))
+      .then((tails) => {
         if (cancelled) return;
         const live = pending ?? [];
         pending = null;
-        setLines([...tail, ...live.slice(overlap(tail, live))].slice(-MAX_LINES));
+        const tail = tails.flat();
+        if (tail.every((line) => line.stamp)) {
+          tail.sort((a, b) => a.stamp!.localeCompare(b.stamp!));
+        }
+        const skip = new Set<LogLine>();
+        for (const [i, source] of sources.entries()) {
+          const incoming = unified ? live : live.filter((line) => line.stream === source);
+          for (const line of incoming.slice(0, overlap(tails[i] ?? [], incoming))) skip.add(line);
+        }
+        setLines([...tail, ...live.filter((line) => !skip.has(line))].slice(-MAX_LINES));
         setLoading(false);
       });
 
@@ -68,7 +84,7 @@ export function ProcessLogs({ process, followLogs }: Props) {
       cancelled = true;
       unsubscribe();
     };
-  }, [process.name, stream, followLogs]);
+  }, [process.name, process.stdout_log, process.stderr_log, stream, followLogs]);
 
   const visible = useMemo(() => {
     const needle = filter.trim().toLowerCase();
@@ -81,6 +97,20 @@ export function ProcessLogs({ process, followLogs }: Props) {
     [visible],
   );
 
+  const exportView = async () => {
+    setExporting(true);
+    setExportError("");
+    try {
+      const text = visible.map((line) => [line.stamp || line.time, process.stdout_log === process.stderr_log ? "combined" : line.stream, stripAnsi(line.text)].join("\t")).join("\r\n");
+      if (new TextEncoder().encode(JSON.stringify(text)).length > 8000000) throw new Error("日志过大，请筛选后导出。");
+      await desktop.exportLogs(text);
+    } catch (err) {
+      setExportError(errorText(err));
+    } finally {
+      setExporting(false);
+    }
+  };
+
   useEffect(() => {
     if (follow && box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [visible, follow]);
@@ -89,9 +119,9 @@ export function ProcessLogs({ process, followLogs }: Props) {
     <div className="terminal">
       <div className="terminal-bar">
         <div className="segmented" role="group" aria-label="日志来源">
-          {(["stdout", "stderr"] as const).map((name) => (
+          {(["both", "stdout", "stderr"] as const).map((name) => (
             <button key={name} type="button" aria-pressed={stream === name} onClick={() => setStream(name)}>
-              {name}
+              {name === "both" ? "合并" : name}
             </button>
           ))}
         </div>
@@ -101,6 +131,10 @@ export function ProcessLogs({ process, followLogs }: Props) {
           <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="筛选日志内容" className="mono" style={{ fontSize: 12 }} />
         </label>
         <Check label="跟随" checked={follow} storageKey={FOLLOW_KEY} onChange={setFollow} />
+        <button type="button" className="btn btn-sm" title="只清空当前视图，保留磁盘日志"
+          disabled={loading || lines.length === 0} onClick={() => setLines([])}>清屏</button>
+        {desktop.management && <button type="button" className="btn btn-sm" title="导出当前筛选结果，可能包含敏感信息"
+          disabled={loading || exporting || !visible.length} onClick={() => void exportView()}>导出当前日志</button>}
         <Check label="时间戳" checked={timestamps} storageKey={TIMESTAMPS_KEY} onChange={setTimestamps} />
         <Check label="自动换行" checked={wrap} storageKey={WRAP_KEY} onChange={setWrap} />
         <Check
@@ -115,11 +149,13 @@ export function ProcessLogs({ process, followLogs }: Props) {
       </div>
       <div className={`terminal-lines${wrap ? "" : " nowrap"}`} ref={box} role="log" aria-live="off">
         {readError && <div className="error-box"><code>{readError}</code></div>}
+        {exportError && <div className="error-box" role="alert">{exportError}</div>}
         {rendered.map(({ line, json }) => {
           const pretty = jsonOverride[line.key] ?? prettyJson;
           return (
             <div key={line.key} className={`log-line ${line.stream}`}>
               {timestamps && <time>{line.time}</time>}
+              {stream === "both" && <small className="log-source">{process.stdout_log === process.stderr_log ? "合并" : line.stream}</small>}
               <span>
                 {json ? (
                   <button
@@ -140,7 +176,7 @@ export function ProcessLogs({ process, followLogs }: Props) {
         })}
         {!readError && !loading && visible.length === 0 && (
           <div className="log-line">
-            <span className="muted">{filter ? "没有匹配的日志。" : `暂无 ${stream} 输出。`}</span>
+            <span className="muted">{filter ? "没有匹配的日志。" : stream === "both" ? "暂无日志输出。" : `暂无 ${stream} 输出。`}</span>
           </div>
         )}
       </div>

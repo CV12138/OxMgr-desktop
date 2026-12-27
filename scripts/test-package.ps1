@@ -14,6 +14,7 @@ $allowed = @(
     'LICENSE','README.md','ROADMAP.md','CHANGELOG.md','CONTRIBUTING.md',
     'docs/configuration.md','docs/architecture.md','docs/database-shutdown.md',
     'docs/development.md','docs/verification.md','docs/release-checklist.md',
+    'docs/rust-preview.md',
     'docs/images/dashboard.png','licenses/figtree.txt','licenses/OxMgr.txt',
     'licenses/react-dom.txt','licenses/react.txt','licenses/scheduler.txt',
     'licenses/space-grotesk.txt','licenses/space-mono.txt','licenses/Tomlyn.txt',

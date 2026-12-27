@@ -2,6 +2,11 @@
 /.lab*/
 /out/
 /release/
+/rust/upstream/
+/rust/target/
+/rust/docs/examples/
+/rust/.staging-*/
+/rust/vendor-*/
 node_modules/
 /web/dist/
 state/

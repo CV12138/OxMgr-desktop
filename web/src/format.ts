@@ -52,9 +52,9 @@ export function statusLabel(status: ProcessStatus): string {
 /** Log files prefix every line with `YYYY-MM-DD HH:MM:SS: `. */
 const LOG_PREFIX = /^\d{4}-\d{2}-\d{2} (\d{2}:\d{2}:\d{2}): ?(.*)$/;
 
-export function parseLogLine(line: string): { time: string; text: string } {
+export function parseLogLine(line: string): { time: string; text: string; stamp?: string } {
   const match = LOG_PREFIX.exec(line);
-  return match ? { time: match[1] ?? "", text: match[2] ?? "" } : { time: "", text: line };
+  return match ? { time: match[1] ?? "", text: match[2] ?? "", stamp: line.slice(0, 19) } : { time: "", text: line };
 }
 
 /** Points for a 0..1 sparkline polyline inside a width × height box. */

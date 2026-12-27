@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { desktop, errorText, mergedServices, type ConfigSnapshot } from "../desktop";
 import { ServiceEditor } from "./ServiceEditor";
+import { WindowExit } from "./WindowExit";
 import { useUpdates } from "./Updates";
 import { api } from "../api";
 import { clockTime, formatBytes, formatPercent, ISSUE_STATUSES, sparkline } from "../format";
@@ -100,6 +101,7 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
       try {
         const result = await desktop.action(config?.revision ?? "", target, action);
         toast(result.message);
+        if (desktop.management) await reloadConfig(false);
       } catch (err) {
         toast(err instanceof Error ? err.message : String(err), true);
       } finally {
@@ -110,7 +112,7 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
         });
       }
     },
-    [toast, config],
+    [toast, config, reloadConfig],
   );
 
   // Saved history, so recent events and alerts survive a page reload.
@@ -183,7 +185,7 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
             v.toLowerCase().includes(needle),
           ),
       )
-      .sort((a, b) => Number(ISSUE_STATUSES.includes(b.status)) - Number(ISSUE_STATUSES.includes(a.status)));
+      .sort((a, b) => desktop.management ? 0 : Number(ISSUE_STATUSES.includes(b.status)) - Number(ISSUE_STATUSES.includes(a.status)));
     if (!grouped) return [{ name: "all", processes: visible }];
     const byNamespace = new Map<string, ManagedProcess[]>();
     for (const process of visible) {
@@ -374,7 +376,8 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
         <ServiceEditor
           initial={config.apps.find((app) => app.name === editing)}
           revision={config.revision}
-          registered={!!live.processes?.some((p) => p.name === editing)}
+          registered={!!live.processes?.some((p) => p.name === editing &&
+            (!desktop.management || !!p.pid || ["running", "restarting", "scheduled"].includes(p.status)))}
           onClose={() => setEditing(null)}
           onSaved={(next) => {
             setConfig(next);
@@ -387,6 +390,7 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
       )}
 
       {confirm && <ConfirmDialog confirm={confirm} onClose={() => setConfirm(null)} />}
+      {desktop.management && <WindowExit />}
 
       <div className="toasts" role="status" aria-live="polite">
         {updates.notice}

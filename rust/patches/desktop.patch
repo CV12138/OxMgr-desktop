@@ -1,0 +1,149 @@
+diff --git a/src/commands/mod.rs b/src/commands/mod.rs
+index 7e419f8..7d16cb3 100644
+--- a/src/commands/mod.rs
++++ b/src/commands/mod.rs
+@@ -4 +4 @@ mod apply;
+-mod common;
++pub(crate) mod common;
+@@ -26 +26 @@ mod ui;
+-mod validate;
++pub(crate) mod validate;
+diff --git a/src/commands/validate.rs b/src/commands/validate.rs
+index c264d1f..e8bd935 100644
+--- a/src/commands/validate.rs
++++ b/src/commands/validate.rs
+@@ -62,0 +63,4 @@ fn validate_oxfile_command(paths: &[PathBuf], env: Option<&str>, only: &[String]
++pub(crate) fn check_desktop(specs: &[EcosystemProcessSpec]) -> Result<()> {
++    validate_resolved_specs(specs).map(|_| ())
++}
++
+diff --git a/src/daemon.rs b/src/daemon.rs
+index ce12bd8..046fde0 100644
+--- a/src/daemon.rs
++++ b/src/daemon.rs
+@@ -62,0 +63 @@ enum ManagerCommand {
++        written: oneshot::Receiver<()>,
+@@ -88,2 +89 @@ pub async fn run_foreground(config: AppConfig) -> Result<()> {
+-            error!("{err:#}; webhook API and metrics are disabled (set OXMGR_API_ADDR to another address)");
+-            None
++            return Err(err.context("面板端口已占用，取消启动"));
+@@ -95,0 +96 @@ pub async fn run_foreground(config: AppConfig) -> Result<()> {
++    crate::desktop::offline::prepare(&config.state_path)?;
+@@ -178 +179 @@ pub async fn run_foreground(config: AppConfig) -> Result<()> {
+-                    ManagerCommand::Ipc { request, response_tx } => {
++                    ManagerCommand::Ipc { request, response_tx, written } => {
+@@ -180,0 +182,5 @@ pub async fn run_foreground(config: AppConfig) -> Result<()> {
++                        if shutdown_rx.try_recv().is_ok() {
++                            let _ = timeout(Duration::from_secs(2), written).await;
++                            let _ = event_tx.send(std::sync::Arc::new(BusEvent::daemon_shutdown()));
++                            break;
++                        }
+@@ -221,0 +228,4 @@ pub async fn run_foreground(config: AppConfig) -> Result<()> {
++                if let Err(err) = crate::desktop::stop_for_signal(&mut manager).await {
++                    warn!("停止失败，保留管理器 {err}");
++                    continue;
++                }
+@@ -426,0 +437 @@ async fn handle_client(
++    let (written_tx, written) = oneshot::channel();
+@@ -431 +442 @@ async fn handle_client(
+-            send_ipc_command(&command_tx, authenticated.request.clone()).await?
++            send_ipc_command(&command_tx, authenticated.request.clone(), written).await?
+@@ -433 +444,3 @@ async fn handle_client(
+-    ipc::respond(&mut conn, &authenticated, &response).await
++    let result = ipc::respond(&mut conn, &authenticated, &response).await;
++    let _ = written_tx.send(());
++    result
+@@ -440,0 +454,3 @@ async fn execute_request(
++    if let Some(reply) = crate::desktop::dispatch(&request, manager, shutdown_tx).await {
++        return reply;
++    }
+@@ -441,0 +458 @@ async fn execute_request(
++        IpcRequest::Desktop { .. } => IpcResponse::error("未识别的桌面请求"),
+@@ -594,0 +612 @@ async fn send_ipc_command(
++    written: oneshot::Receiver<()>,
+@@ -600,0 +619 @@ async fn send_ipc_command(
++            written,
+diff --git a/src/daemon/dashboard.rs b/src/daemon/dashboard.rs
+index 75fc79d..0fe8c96 100644
+--- a/src/daemon/dashboard.rs
++++ b/src/daemon/dashboard.rs
+@@ -495,0 +496 @@ pub(super) fn handle_request(
++            response.headers.insert("Content-Security-Policy".into(), crate::desktop::csp());
+diff --git a/src/daemon/http.rs b/src/daemon/http.rs
+index 22ad90d..365ceff 100644
+--- a/src/daemon/http.rs
++++ b/src/daemon/http.rs
+@@ -31,0 +32,3 @@ pub(super) async fn handle_api_client(
++    if request.method != "GET" {
++        return write_http_response(&mut stream, &HttpResponse::error(403, "只读面板")).await;
++    }
+diff --git a/src/env_expand.rs b/src/env_expand.rs
+index b9074b7..2af9241 100644
+--- a/src/env_expand.rs
++++ b/src/env_expand.rs
+@@ -55,2 +55,4 @@ where
+-            out.push(c as char);
+-            i += 1;
++            let text = &value[i..];
++            let len = text.find('$').unwrap_or(text.len());
++            out.push_str(&text[..len]);
++            i += len;
+diff --git a/src/ipc.rs b/src/ipc.rs
+index 1554b9a..6e58509 100644
+--- a/src/ipc.rs
++++ b/src/ipc.rs
+@@ -64,0 +65 @@ pub enum IpcRequest {
++    Desktop { operation: crate::desktop::Operation },
+diff --git a/src/oxfile.rs b/src/oxfile.rs
+index 0b5374a..2820a5e 100644
+--- a/src/oxfile.rs
++++ b/src/oxfile.rs
+@@ -411 +411,5 @@ pub fn load_with_profile(path: &Path, profile: Option<&str>) -> Result<Vec<Ecosy
+-    let parsed: Oxfile = toml::from_str(&payload).context("failed to parse oxfile.toml")?;
++    parse_with_profile(path, &payload, profile)
++}
++
++pub(crate) fn parse_with_profile(path: &Path, payload: &str, profile: Option<&str>) -> Result<Vec<EcosystemProcessSpec>> {
++    let parsed: Oxfile = toml::from_str(payload).context("failed to parse oxfile.toml")?;
+diff --git a/src/process_manager.rs b/src/process_manager.rs
+index 98089f5..7a08241 100644
+--- a/src/process_manager.rs
++++ b/src/process_manager.rs
+@@ -89 +89,2 @@ fn forward_log_pipe<R>(
+-        let mut buffer = String::new();
++        let mut bytes = Vec::new();
++        let date_format = date_format.or_else(|| Some("%Y-%m-%d %H:%M:%S".into()));
+@@ -92,2 +93,2 @@ fn forward_log_pipe<R>(
+-            buffer.clear();
+-            match reader.read_line(&mut buffer).await {
++            bytes.clear();
++            match reader.read_until(b'\n', &mut bytes).await {
+@@ -95,0 +97 @@ fn forward_log_pipe<R>(
++                    let buffer = crate::desktop::decode_log(&bytes);
+@@ -571 +573,3 @@ impl ProcessManager {
+-            terminate_pid(pid, process.stop_signal.as_deref(), timeout).await?;
++            if !crate::desktop::adapter::stop(&process, pid).await? {
++                terminate_pid(pid, process.stop_signal.as_deref(), timeout).await?;
++            }
+@@ -1405,0 +1410 @@ impl ProcessManager {
++        let program = crate::desktop::adapter::before_spawn(process)?;
+@@ -1412 +1417,2 @@ impl ProcessManager {
+-        let mut command = Command::new(&spawn.program);
++        let mut command = Command::new(program);
++        command.creation_flags(0x08000000);
+@@ -1477 +1483,3 @@ impl ProcessManager {
+-        let job = match job::JobObject::create().and_then(|job| {
++        let job = if !crate::desktop::adapter::use_kill_on_close(process) {
++            None
++        } else { match job::JobObject::create().and_then(|job| {
+@@ -1489 +1497 @@ impl ProcessManager {
+-        };
++        }};
+diff --git a/src/process_manager/runtime.rs b/src/process_manager/runtime.rs
+index a7c1394..4989d1e 100644
+--- a/src/process_manager/runtime.rs
++++ b/src/process_manager/runtime.rs
+@@ -148,0 +149 @@ pub(super) async fn terminate_pid(
++            .creation_flags(0x08000000)
+@@ -174,0 +176 @@ pub(super) async fn terminate_pid(
++                .creation_flags(0x08000000)
