@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { desktop, errorText } from "../desktop";
 import { useModal } from "../useModal";
 
-export function WindowExit() {
+export function WindowExit({ waiting }: { waiting: boolean }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const show = () => setOpen(true);
@@ -10,7 +10,23 @@ export function WindowExit() {
     void desktop.windowReady().catch(() => {});
     return () => window.removeEventListener("ox-close", show);
   }, []);
-  return open ? <Dialog dismiss={() => setOpen(false)} /> : null;
+  if (!open) return null;
+  const dismiss = () => setOpen(false);
+  return waiting ? <PendingDialog dismiss={dismiss} /> : <Dialog dismiss={dismiss} />;
+}
+
+function PendingDialog({ dismiss }: { dismiss: () => void }) {
+  const container = useRef<HTMLDivElement>(null);
+  useModal(container, dismiss);
+  return <div className="overlay center exit-overlay">
+    <div ref={container} className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="wait-title">
+      <h2 id="wait-title">正在处理服务操作</h2>
+      <p>操作结束后会重新核对运行列表，再显示退出选项。</p>
+      <div className="dialog-actions">
+        <button type="button" className="btn" onClick={dismiss}>取消退出</button>
+      </div>
+    </div>
+  </div>;
 }
 
 function Dialog({ dismiss }: { dismiss: () => void }) {

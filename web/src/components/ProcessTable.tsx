@@ -17,10 +17,11 @@ interface Props {
   busy: Set<string>;
   onAction: (process: ManagedProcess, action: Action) => void;
   onEdit: (name: string) => void;
+  onForget?: (process: ManagedProcess) => void;
   onOpen: (process: ManagedProcess, tab: DrawerTab) => void;
 }
 
-export function ProcessTable({ groups, grouped, nowSecs, busy, onAction, onEdit, onOpen }: Props) {
+export function ProcessTable({ groups, grouped, nowSecs, busy, onAction, onEdit, onOpen, onForget }: Props) {
   const total = groups.reduce((sum, group) => sum + group.processes.length, 0);
 
   return (
@@ -58,6 +59,7 @@ export function ProcessTable({ groups, grouped, nowSecs, busy, onAction, onEdit,
             {group.processes.map((process) => (
               <Row
                 onEdit={onEdit}
+                onForget={onForget}
                 key={process.id}
                 process={process}
                 nowSecs={nowSecs}
@@ -80,6 +82,7 @@ function Row({
   onAction,
   onOpen,
   onEdit,
+  onForget,
 }: {
   process: ManagedProcess;
   nowSecs: number;
@@ -87,6 +90,7 @@ function Row({
   onAction: Props["onAction"];
   onOpen: Props["onOpen"];
   onEdit: Props["onEdit"];
+  onForget: Props["onForget"];
 }) {
   const running = process.status === "running" || process.status === "restarting";
   const job = Boolean(process.schedule);
@@ -167,10 +171,15 @@ function Row({
               <TerminalIcon width={14} height={14} />
               日志
             </button>
-            <button type="button" className="btn btn-sm" disabled={!process.configured || busy}
+            {onForget && !process.configured ? (
+              <button type="button" className="btn btn-sm" disabled={busy || running || !!process.pid}
+                title={running ? "请先停止服务" : "移除文件中已不存在的登记"} onClick={() => onForget(process)}>
+                移除记录
+              </button>
+            ) : <button type="button" className="btn btn-sm" disabled={!process.configured || busy}
               title={process.configured ? "编辑配置" : "未在 oxfile.toml 中登记"} onClick={() => onEdit(process.name)}>
               编辑
-            </button>
+            </button>}
           </div>
         </td>
       </tr>

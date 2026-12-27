@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { stripAnsi } from "../ansi";
+import { desktop, errorText } from "../desktop";
 import { clockTime, commandLine, readStored, relativeTime, writeStored, formatBytes, formatPercent, statusLabel, uptime } from "../format";
 import type { Action, BusEvent, ManagedProcess } from "../types";
 import type { LiveState } from "../useLive";
@@ -223,6 +224,12 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 function Details({ process }: { process: ManagedProcess }) {
+  const [locationError, setLocationError] = useState("");
+  const openLocation = async (kind: "logs" | "service") => {
+    setLocationError("");
+    try { await desktop.openLocation(kind, process.name); }
+    catch (err) { setLocationError(errorText(err)); }
+  };
   const rows: [string, string][] = [
     ["ID", process.id < 0 ? "尚未启动" : String(process.id)],
     ["命名空间", process.namespace ?? "-"],
@@ -247,6 +254,12 @@ function Details({ process }: { process: ManagedProcess }) {
           <code>{stripAnsi(process.last_error)}</code>
         </div>
       )}
+      {desktop.management && <div className="config-actions">
+        <button type="button" className="btn btn-sm" disabled={!process.configured}
+          title="打开已保存的工作目录，留空时打开管理器目录" onClick={() => void openLocation("service")}>打开工作目录</button>
+        <button type="button" className="btn btn-sm" title="打开管理器的 state/logs" onClick={() => void openLocation("logs")}>打开日志目录</button>
+      </div>}
+      {locationError && <div className="error-box" role="alert">{locationError}</div>}
       <dl className="kv">
         {rows.map(([key, value]) => (
           <div key={key} style={{ display: "contents" }}>

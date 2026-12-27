@@ -61,10 +61,15 @@ export const desktop = {
   management: host?.supportsManagement === true,
   windowReady: () => call("windowReady"),
   exportLogs: (text: string) => call<boolean>("exportLogs", { text }),
+  clearLogs: ({ name, id, pid, last_started_at }: ManagedProcess) =>
+    call<{ count: number }>("clearLogs", { expected: { name, id, pid, started: last_started_at } }),
+  openLocation: (kind: "config" | "service" | "logs", name?: string) =>
+    call<boolean>("openLocation", { kind, name }),
   exitState: () => call<{ all: string[]; owned: string[] }>("exitState"),
   closeWindow: () => call("closeWindow"),
   exit: (scope: "all" | "owned") => call("exit", { scope }),
   remove: (revision: string, name: string) => call<ConfigSnapshot>("remove", { revision, name }),
+  forget: (revision: string, name: string, id: number) => call<ConfigSnapshot>("forget", { revision, name, id }),
   supportsUpdates: !!host && host.supportsUpdates !== false,
   checkUpdates: (manual: boolean) =>
     call<{ status: "available" | "current" | "unavailable" | "skipped"; version?: string }>(
@@ -74,8 +79,11 @@ export const desktop = {
   load: () => call<ConfigSnapshot>("load"),
   save: (revision: string, original: string, app: ServiceConfig) =>
     call<ConfigSnapshot>("save", { revision, original, app }),
-  action: (revision: string, name: string, action: "start" | "stop" | "restart") =>
-    call<{ message: string }>("action", { revision, name, action }),
+  action: (revision: string, process: ManagedProcess, action: "start" | "stop" | "restart") => {
+    const { name, id, pid, last_started_at: started } = process;
+    const expected = host?.supportsManagement && action !== "start" ? { name, id, pid, started } : undefined;
+    return call<{ message: string }>("action", { revision, name, action, expected });
+  },
   pick: (kind: "program" | "directory") => call<string>(kind),
 };
 

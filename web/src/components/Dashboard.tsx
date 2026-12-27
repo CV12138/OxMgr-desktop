@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { desktop, errorText, mergedServices, type ConfigSnapshot } from "../desktop";
 import { ServiceEditor } from "./ServiceEditor";
 import { WindowExit } from "./WindowExit";
+import { BatchDialog } from "./BatchDialog";
 import { useUpdates } from "./Updates";
 import { api } from "../api";
 import { clockTime, formatBytes, formatPercent, ISSUE_STATUSES, sparkline } from "../format";
@@ -35,6 +36,7 @@ function lastRunFailed(process: ManagedProcess): boolean {
 
 export function Dashboard({ session, onSignedOut }: { session: Session; onSignedOut: () => void }) {
   const live = useLive(onSignedOut);
+  const { refreshProcesses } = live;
   const updates = useUpdates();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -43,6 +45,8 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
+  const [batch, setBatch] = useState<{ items: ManagedProcess[]; revision: string } | null>(null);
+  const [batchRunning, setBatchRunning] = useState(false);
   const [open, setOpen] = useState<{ name: string; tab: DrawerTab } | null>(null);
   const [savedEvents, setSavedEvents] = useState<BusEvent[]>([]);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
@@ -82,6 +86,7 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
     setLoading(true);
     try {
       const loaded = await desktop.load();
+      if (desktop.management) await refreshProcesses().catch(() => {});
       setConfig(loaded);
       setLoadError("");
       if (notify) toast("已重新读取 oxfile.toml，共 " + loaded.apps.length + " 个服务。");
@@ -91,15 +96,16 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, [toast, refreshProcesses]);
 
   useEffect(() => { void reloadConfig(false); }, [reloadConfig]);
 
   const runAction = useCallback(
-    async (target: string, action: Action) => {
+    async (process: ManagedProcess, action: Action) => {
+      const target = process.name;
       setBusy((prev) => new Set(prev).add(target));
       try {
-        const result = await desktop.action(config?.revision ?? "", target, action);
+        const result = await desktop.action(config?.revision ?? "", process, action);
         toast(result.message);
         if (desktop.management) await reloadConfig(false);
       } catch (err) {
@@ -148,7 +154,7 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
   const onAction = useCallback(
     (process: ManagedProcess, action: Action) => {
       if (action === "start") {
-        void runAction(process.name, action);
+        void runAction(process, action);
         return;
       }
       const verb = action === "stop" ? "停止" : "重启";
@@ -158,7 +164,7 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
           (action === "restart" ? "重启时将应用已保存的配置。" : ""),
         label: verb,
         danger: action === "stop",
-        run: () => runAction(process.name, action),
+        run: () => runAction(process, action),
       });
     },
     [runAction],
@@ -258,7 +264,9 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
           <h1>本机服务</h1>
           <div className="config-actions">
             {updates.button}
-            <span className="meta">oxfile.toml</span>
+            {desktop.management ? <button type="button" className="btn btn-sm" title="用记事本编辑，保存后请刷新配置"
+              onClick={() => void desktop.openLocation("config").catch((err) => toast(errorText(err), true))}>打开 oxfile.toml</button>
+              : <span className="meta">oxfile.toml</span>}
             <button className="btn btn-sm" type="button" disabled={loading || busy.size > 0}
               title="读取手动修改的配置，不会启动或重启服务" onClick={() => void reloadConfig()}>
               <RestartIcon width={14} height={14} />
@@ -310,6 +318,11 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
             ))}
           </div>
           <span className="spacer" />
+          {desktop.management && config && <button className="btn btn-sm" type="button"
+            disabled={loading || busy.size > 0 || !groups.some((g) => g.processes.length)}
+            onClick={() => setBatch({ items: groups.flatMap((g) => g.processes), revision: config.revision })}>
+            批量操作
+          </button>}
           {hasNamespaces && <label className="select-label">
             分组
             <select value={grouped ? "namespace" : "none"} onChange={(e) => setGrouped(e.target.value === "namespace")}>
@@ -336,6 +349,22 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
             busy={busy}
             onAction={onAction}
             onEdit={setEditing}
+            onForget={desktop.management && config ? (p) => setConfirm({
+              title: "移除 " + p.name + " 的旧登记？",
+              body: "配置文件中已没有这项服务。移除已停止的运行记录会保留程序、数据和日志。",
+              label: "移除记录",
+              danger: true,
+              run: async () => {
+                try {
+                  const next = await desktop.forget(config.revision, p.name, p.id);
+                  setConfig(next);
+                  await refreshProcesses().catch(() => {});
+                  toast(next.message);
+                } catch (err) {
+                  toast(errorText(err), true);
+                }
+              },
+            }) : undefined}
             onOpen={(process, tab) => setOpen({ name: process.name, tab })}
           />
         )}
@@ -381,6 +410,7 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
           onClose={() => setEditing(null)}
           onSaved={(next) => {
             setConfig(next);
+            if (desktop.management) void refreshProcesses().catch(() => {});
             setEditing(null);
             setQuery("");
             setFilter("all");
@@ -390,7 +420,9 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
       )}
 
       {confirm && <ConfirmDialog confirm={confirm} onClose={() => setConfirm(null)} />}
-      {desktop.management && <WindowExit />}
+      {batch && <BatchDialog items={batch.items} revision={batch.revision}
+        onBusy={setBatchRunning} onClose={() => setBatch(null)} onRefresh={() => reloadConfig(false)} />}
+      {desktop.management && <WindowExit waiting={batchRunning || busy.size > 0} />}
 
       <div className="toasts" role="status" aria-live="polite">
         {updates.notice}

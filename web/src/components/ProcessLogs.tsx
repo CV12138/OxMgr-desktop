@@ -36,6 +36,10 @@ export function ProcessLogs({ process, followLogs }: Props) {
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
+  const [clearTarget, setClearTarget] = useState<ManagedProcess | null>(null);
+  const [clearing, setClearing] = useState(false);
+  const [clearResult, setClearResult] = useState("");
+  const canClear = !process.pid && ["stopped", "crashed", "errored"].includes(process.status);
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -135,6 +139,9 @@ export function ProcessLogs({ process, followLogs }: Props) {
           disabled={loading || lines.length === 0} onClick={() => setLines([])}>清屏</button>
         {desktop.management && <button type="button" className="btn btn-sm" title="导出当前筛选结果，可能包含敏感信息"
           disabled={loading || exporting || !visible.length} onClick={() => void exportView()}>导出当前日志</button>}
+        {desktop.management && <button type="button" className="btn btn-sm" disabled={loading || clearing || !canClear}
+          title={canClear ? "清空当前服务的默认输出文件" : "请先停止服务"}
+          onClick={() => { setClearTarget(process); setClearResult(""); }}>清理磁盘日志</button>}
         <Check label="时间戳" checked={timestamps} storageKey={TIMESTAMPS_KEY} onChange={setTimestamps} />
         <Check label="自动换行" checked={wrap} storageKey={WRAP_KEY} onChange={setWrap} />
         <Check
@@ -147,6 +154,20 @@ export function ProcessLogs({ process, followLogs }: Props) {
           }}
         />
       </div>
+      {clearTarget && <div className="terminal-bar" role="alert">
+        <span>永久清空 {clearTarget.name} 的两个通道？包含未显示的行，保留轮转备份。此操作无法撤销。</span>
+        <button type="button" className="btn btn-sm" disabled={clearing} onClick={() => setClearTarget(null)}>取消</button>
+        <button type="button" className="btn btn-sm btn-danger" disabled={clearing || !canClear} onClick={async () => {
+          setClearing(true);
+          try {
+            const result = await desktop.clearLogs(clearTarget);
+            setLines([]);
+            setClearResult("已清空 " + result.count + " 个日志文件。");
+          } catch (err) { setClearResult(errorText(err)); }
+          finally { setClearing(false); setClearTarget(null); }
+        }}>确认清空</button>
+      </div>}
+      {clearResult && <div className="terminal-bar" role="status">{clearResult}</div>}
       <div className={`terminal-lines${wrap ? "" : " nowrap"}`} ref={box} role="log" aria-live="off">
         {readError && <div className="error-box"><code>{readError}</code></div>}
         {exportError && <div className="error-box" role="alert">{exportError}</div>}

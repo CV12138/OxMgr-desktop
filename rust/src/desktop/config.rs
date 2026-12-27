@@ -61,7 +61,7 @@ fn valid_keys<'a>(keys: impl Iterator<Item = &'a String>) -> Result<()> {
     Ok(())
 }
 
-fn valid_name(name: &str) -> Result<()> {
+pub(super) fn valid_name(name: &str) -> Result<()> {
     ensure!(
         !name.eq_ignore_ascii_case("all")
             && !name.starts_with('-')

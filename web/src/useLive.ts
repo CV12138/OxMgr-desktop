@@ -10,6 +10,7 @@ const MAX_EVENTS = 40;
 
 export interface LiveState {
   processes: ManagedProcess[] | null;
+  refreshProcesses: () => Promise<void>;
   events: BusEvent[];
   connection: Connection;
   updatedAt: number | null;
@@ -28,6 +29,15 @@ export interface LiveState {
  */
 export function useLive(onSignedOut: () => void): LiveState {
   const [processes, setProcesses] = useState<ManagedProcess[] | null>(null);
+  const generation = useRef(0);
+  const refreshProcesses = useCallback(async () => {
+    const request = ++generation.current;
+    const current = await api.processes();
+    if (generation.current === request) {
+      setProcesses(current);
+      setUpdatedAt(Date.now());
+    }
+  }, []);
   const [events, setEvents] = useState<BusEvent[]>([]);
   const [connection, setConnection] = useState<Connection>("connecting");
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
@@ -75,6 +85,7 @@ export function useLive(onSignedOut: () => void): LiveState {
         }
         switch (data.type) {
           case "processes": {
+            generation.current++;
             setProcesses(data.data);
             setUpdatedAt(Date.now());
             if (typeof data.now === "number") setClockOffset(data.now - Date.now() / 1000);
@@ -151,5 +162,5 @@ export function useLive(onSignedOut: () => void): LiveState {
     };
   }, []);
 
-  return { processes, events, connection, updatedAt, cpuHistory, memHistory, clockOffset, followLogs };
+  return { processes, events, connection, updatedAt, cpuHistory, memHistory, clockOffset, followLogs, refreshProcesses };
 }

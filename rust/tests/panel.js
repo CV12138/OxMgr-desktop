@@ -1,7 +1,7 @@
 (() => {
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   const el = selector => document.querySelector(selector);
-  const row = name => [...document.querySelectorAll("tbody tr")].find(r => r.querySelector(".proc-name")?.textContent.trim() === name);
+  const row = name => [...document.querySelectorAll("tbody tr")].find(r => r.querySelector(".proc-name")?.firstChild?.textContent.trim() === name);
   const button = (root, label) => [...(root?.querySelectorAll("button") ?? [])].find(b => !b.disabled && b.textContent.trim() === label);
   const wait = async (label, predicate) => {
     const end = Date.now() + 16000;
@@ -10,7 +10,7 @@
       if (found) return found;
       await pause(80);
     }
-    throw new Error(label);
+    throw new Error(label + " " + (el(".batch-dialog")?.textContent ?? ""));
   };
   const click = async (label, root = () => document) => {
     const b = await wait(label, () => button(root(), label));
@@ -27,6 +27,53 @@
     try {
       await wait("连接", () => el(".live")?.textContent.includes("已连接"));
       const mode = "__TEST_MODE__";
+      if (mode === "batch") {
+        await wait("批量列表", () => row("batch-a") && row("batch-b") && row("bad-path"));
+        await click("打开 oxfile.toml");
+        row("batch-a").click();
+        await click("打开工作目录");
+        await click("打开日志目录");
+        el('.drawer [aria-label="关闭"]').click();
+        for (const verb of ["启动", "重启", "停止"]) {
+          const pid = (name) => row(name)?.cells[2].textContent;
+          const before = ["batch-a", "batch-b"].map(pid);
+          const modal = () => el(".batch-dialog");
+          await click("批量操作");
+          await click(verb, modal);
+          await wait("全选", () => el(".batch-dialog .check input:not([disabled])"));
+          el(".batch-dialog .check input").click();
+          await click("下一步", modal);
+          await click("确认" + verb, modal);
+          if (verb === "重启") {
+            window.dispatchEvent(new Event("ox-close"));
+            await click("取消退出", () => el(".exit-overlay"));
+          }
+          const outcome = verb === "启动" ? "成功 2 项，失败 1 项" : "成功 2 项，失败 0 项";
+          await wait("批量" + verb, () => modal()?.textContent.includes(outcome));
+          await click("完成", modal);
+          if (verb === "重启") {
+            await wait("两个进程 PID 已变更", () => ["batch-a", "batch-b"].every((name, i) => pid(name) !== before[i] && pid(name) !== "-"));
+          }
+          await wait("状态" + verb, () => ["batch-a", "batch-b"].every((name) => row(name)?.textContent.includes(verb === "停止" ? "已停止" : "运行中")));
+        }
+        await click("日志", () => row("batch-b"));
+        await click("清理磁盘日志");
+        await click("取消", () => el(".terminal-bar[role=alert]"));
+        await click("清理磁盘日志");
+        await click("确认清空");
+        await wait("清理", () => el(".terminal-bar[role=status]")?.textContent.includes("已清空"));
+        report(true, "批量成功和部分失败");
+        return;
+      }
+      if (mode === "forget") {
+        for (const name of ["batch-a", "batch-b"]) {
+          await click("移除记录", () => row(name));
+          await click("移除记录", () => el('[role="alertdialog"]'));
+          await wait("旧记录", () => !row(name));
+        }
+        report(true, "旧记录已移除");
+        return;
+      }
       if (["owned", "window", "all"].includes(mode)) {
         await wait("已有服务", () => row("external")?.textContent.includes("运行中"));
         if (mode === "owned") {

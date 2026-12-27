@@ -87,6 +87,11 @@ impl Session {
                 };
                 call(cfg, Operation::Exit { expected, stop }).await
             }
+            "openLocation" => {
+                let kind = req.payload["kind"].as_str().context("缺少目标")?;
+                super::locations::open(kind, req.payload["name"].as_str())?;
+                Ok(json!(true))
+            }
             "exportLogs" => {
                 let text = req.payload["text"].as_str().context("缺少日志内容")?;
                 ensure!(text.len() <= 8_000_000, "日志过大，请筛选后导出");
@@ -123,7 +128,7 @@ impl Session {
                     .map(|p| p.to_string_lossy().replace('\\', "/"))
                     .unwrap_or_default()))
             }
-            "save" | "load" | "action" | "remove" => {
+            "save" | "load" | "action" | "remove" | "forget" | "clearLogs" => {
                 let op =
                     serde_json::from_value(json!({"method":req.method,"payload":req.payload}))?;
                 let data = call(cfg, op).await?;

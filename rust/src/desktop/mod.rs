@@ -1,6 +1,8 @@
 pub(crate) mod adapter;
 mod config;
 mod host;
+mod locations;
+mod logs;
 pub(crate) mod offline;
 mod platform;
 mod redis;
@@ -110,10 +112,20 @@ pub enum Operation {
         revision: String,
         name: String,
     },
+    Forget {
+        revision: String,
+        name: String,
+        id: u64,
+    },
+    ClearLogs {
+        expected: Run,
+    },
     Action {
         revision: String,
         name: String,
         action: String,
+        #[serde(default)]
+        expected: Option<Run>,
     },
     Inspect {},
     Exit {
@@ -219,6 +231,30 @@ async fn execute(
             };
             Ok(saved.snapshot(&manager.list_processes(), msg))
         }
+        Operation::ClearLogs { expected } => {
+            let record = lookup(&expected.name).context("登记已移除，请刷新")?;
+            ensure!(
+                !active(record) && Run::from(record) == *expected,
+                "服务正在运行或登记已变化，请重新核对"
+            );
+            let count = logs::clear(&env::current_dir()?, record, &live)?;
+            Ok(json!({"count": count}))
+        }
+        Operation::Forget { revision, name, id } => {
+            let file = Config::read(&path)?;
+            file.check(revision)?;
+            ensure!(
+                !file.apps.iter().any(|app| app.name == *name),
+                "服务仍在配置中，请使用编辑窗口"
+            );
+            let record = lookup(name).context("登记已移除，请刷新")?;
+            ensure!(
+                record.id == *id && !active(record),
+                "登记已变化或服务正在运行，取消移除"
+            );
+            manager.delete_process(name).await?;
+            Ok(file.snapshot(&manager.list_processes(), "已移除旧登记，保留数据和日志。"))
+        }
         Operation::Remove { revision, name } => {
             let file = Config::read(&path)?;
             file.check(revision)?;
@@ -242,9 +278,13 @@ async fn execute(
             revision,
             name,
             action,
+            expected,
         } => {
             let existing = lookup(name);
             let previous = existing.filter(|p| active(p)).map(Run::from);
+            if expected.is_some() {
+                ensure!(&previous == expected, "进程已变化，请核对后重试");
+            }
             if action == "stop" {
                 ensure!(previous.is_some(), "服务未运行，请刷新列表");
                 manager.stop_process(name).await?;
@@ -388,6 +428,7 @@ async fn run_cli(cfg: AppConfig, args: &[String]) -> Result<()> {
                 revision,
                 name: name.clone(),
                 action: cmd.clone(),
+                expected: None,
             };
             println!("{}", call(&cfg, op).await?);
         }

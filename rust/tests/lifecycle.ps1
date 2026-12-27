@@ -21,6 +21,7 @@ function Test-Lifecycle {
     $first = Invoke-Client @('start','probe') | ConvertFrom-Json
     $live = Invoke-Bridge 'inspect'
     $pid1 = $first.current.pid
+    Invoke-Bridge 'clearLogs' @{expected=$live[0]} -Fail | Out-Null
     Assert-True ($pid1 -gt 0 -and $live.Count -eq 1) 'Missing CLI live process'
     $public = Invoke-RestMethod "http://127.0.0.1:$panelPort/api/processes"
     Assert-True (!(($public | ConvertTo-Json -Depth 10).Contains('HELLO'))) 'HTTP exposes environment'
@@ -42,6 +43,7 @@ function Test-Lifecycle {
     $saved = Invoke-Bridge 'save' @{original='probe';revision=$saved.revision;app=$app}
     $second = Invoke-Client @('restart','probe') | ConvertFrom-Json
     Assert-True ($second.current.pid -ne $pid1) 'Restart did not change PID'
+    Invoke-Bridge 'action' @{revision=$saved.revision;name='probe';action='stop';expected=$live[0]} -Fail | Out-Null
     Invoke-Bridge 'exit' @{expected=$live;stop=$live} -Fail | Out-Null
     Assert-True ((Invoke-Client @('status','probe') | ConvertFrom-Json).pid -eq $second.current.pid) 'Stale exit snapshot was accepted'
     $logs = Invoke-Client @('logs','probe') | ConvertFrom-Json
@@ -215,4 +217,59 @@ function Test-ExitScope {
         Start-Sleep -Milliseconds 100
     }
     Assert-True ((Get-TestDaemon).Id -eq $daemon.Id) 'Failed to reopen test daemon'
+}
+
+function Test-Batch {
+    $file = "$run\oxfile.toml"
+    $previous = Get-Content $file -Raw
+    $cfg = Invoke-Bridge 'load'
+    foreach ($name in 'batch-a','bad-path','batch-b') {
+        $app = @{
+            name=$name
+            program=if ($name -eq 'bad-path') {'missing-test.exe'} else {'ping.exe'}
+            args='-t 127.0.0.1'
+            cwd='中文 目录'
+            env=@{}
+            restart_policy='never'
+        }
+        $cfg = Invoke-Bridge 'save' @{original='';revision=$cfg.revision;app=$app}
+    }
+    Set-Content "$run\verification.marker" 'batch' -Encoding utf8NoBOM
+    $result = Invoke-Client @('--verify-window')
+    Assert-True ($result -eq 'panel=true') 'Batch test failed'
+    $locations = Get-Content "$run\locations.log"
+    Assert-True ($locations.Count -eq 3 -and $locations[0].EndsWith('oxfile.toml') -and $locations[1].EndsWith('中文 目录') -and $locations[2].EndsWith('state\logs')) 'Wrong location'
+    $live = @(Invoke-Client @('list','--json') | ConvertFrom-Json | ForEach-Object {$_})
+    Assert-True ($live.Count -eq 2 -and !($live | Where-Object pid)) 'Unexpected batch result'
+    Assert-True ((Get-Item "$run\state\logs\batch-a.out.log").Length -gt 0 -and
+        (Get-Item "$run\state\logs\batch-b.out.log").Length -eq 0) 'Unexpected cleared files'
+    Invoke-Bridge 'forget' @{name=$live[0].name;id=$live[0].id;revision=$cfg.revision} -Fail | Out-Null
+    [IO.File]::WriteAllText($file,$previous,$utf)
+    $cfg = Invoke-Bridge 'load'
+    Invoke-Bridge 'forget' @{name=$live[0].name;id=99999;revision=$cfg.revision} -Fail | Out-Null
+    Set-Content "$run\verification.marker" 'forget' -Encoding utf8NoBOM
+    $result = Invoke-Client @('--verify-window')
+    Assert-True ($result -eq 'panel=true' -and (Invoke-Client @('list','--json')) -eq '[]') 'Orphan removal failed'
+    Assert-True ((Get-Content $file -Raw) -ceq $previous -and (Test-Path "$run\state\logs\batch-a.out.log")) 'Orphan removal changed config or removed logs'
+    Write-Output 'PASS selective batch, partial failure, folder targets, stale and configured records protected'
+    $custom = @'
+
+[[apps]]
+name = "custom"
+command = "ping.exe -t 127.0.0.1"
+restart_policy = "never"
+[apps.logs]
+stdout = "custom-output.log"
+'@
+    [IO.File]::WriteAllText($file,$previous + $custom,$utf)
+    Invoke-Client @('start','custom') | Out-Null
+    Invoke-Client @('stop','custom') | Out-Null
+    $record = Invoke-Client @('status','custom') | ConvertFrom-Json
+    $before = (Get-FileHash "$run\custom-output.log").Hash
+    $target = @{name='custom';id=$record.id;pid=$null;started=$record.last_started_at}
+    $err = Invoke-Bridge 'clearLogs' @{expected=$target} -Fail
+    Assert-True ($err.Contains('默认') -and (Get-FileHash "$run\custom-output.log").Hash -eq $before) 'Custom log not protected'
+    $cfg = Invoke-Bridge 'load'
+    Invoke-Bridge 'remove' @{revision=$cfg.revision;name='custom'} | Out-Null
+    Write-Output 'PASS disk clear confirmation, stopped service only, custom path rejected'
 }

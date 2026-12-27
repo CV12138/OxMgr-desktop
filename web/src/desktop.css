@@ -18,6 +18,12 @@
 .kpi-row svg { min-width: 0; }
 .kpi-label { font-size: 13px; }
 .toolbar { margin-top: 4px; }
+.dialog.batch-dialog { width: min(580px, 100%); max-height: 92vh; }
+.batch-list { overflow: auto; max-height: 42vh; min-height: 36px; }
+.batch-list label { display: flex; align-items: center; gap: 10px; padding: 10px 6px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.batch-list label span { margin-left: auto; font-size: 13px; }
+.batch-error { color: var(--bad-text); }
+.batch-dialog input { accent-color: var(--accent); }
 .table-wrap { margin-top: -6px; }
 table.procs { min-width: 700px; }
 .procs .num, .procs th { white-space: nowrap; }

@@ -1,4 +1,4 @@
-import type { BusEvent, LogLine, Session } from "./types";
+import type { BusEvent, LogLine, ManagedProcess, Session } from "./types";
 import { nextLineKey, parseLogLine } from "./format";
 
 export class ApiError extends Error {
@@ -40,6 +40,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  processes: () => request<ManagedProcess[]>("/api/processes", { cache: "no-store" }),
   /** Resolves with the session even when signed out (401 carries the same body). */
   async session(): Promise<Session> {
     const res = await fetch("/api/session", { credentials: "same-origin" });
