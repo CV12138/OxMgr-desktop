@@ -1,4 +1,4 @@
-use super::{platform::Process, redis::Redis};
+use super::{lifecycle, platform::Process, redis::Redis};
 use crate::process::{ManagedProcess, RestartPolicy, StartProcessSpec};
 use anyhow::{ensure, Context, Result};
 use std::{
@@ -13,7 +13,11 @@ enum Service {
 }
 
 pub fn use_kill_on_close(p: &ManagedProcess) -> bool {
-    matches!(classify(&p.command), Ok(Service::Generic))
+    matches!(classify(&p.command), Ok(Service::Generic)) && !p.env.contains_key(lifecycle::STOP)
+}
+
+pub(super) fn generic(program: &str) -> Result<bool> {
+    Ok(classify(program)? == Service::Generic)
 }
 
 fn classify(program: &str) -> Result<Service> {
@@ -33,7 +37,7 @@ fn classify(program: &str) -> Result<Service> {
     })
 }
 
-fn program_path(program: &str) -> Result<PathBuf> {
+pub(super) fn program_path(program: &str) -> Result<PathBuf> {
     let mut path = PathBuf::from(program);
     if path.extension().is_none() {
         path.set_extension("exe");
@@ -76,6 +80,17 @@ pub fn preflight(spec: &StartProcessSpec, current: Option<u32>) -> Result<()> {
     program_path(exe)?;
     let cwd = spec.cwd.as_deref().unwrap_or(Path::new("."));
     ensure!(cwd.is_dir(), "工作目录不存在");
+    if let Some(line) = spec.env.get(lifecycle::STOP) {
+        ensure!(
+            kind == Service::Generic && spec.restart_policy == RestartPolicy::Never,
+            "自定义停机仅支持重启策略为 never 的普通服务"
+        );
+        lifecycle::helper(line)?;
+    }
+    if let Some(port) = lifecycle::port(&spec.env)? {
+        ensure!(kind == Service::Generic, "专用服务使用自身的端口检查");
+        lifecycle::available(port, current)?;
+    }
     if kind == Service::Redis {
         ensure!(
             spec.restart_policy == RestartPolicy::Never,
@@ -98,6 +113,9 @@ fn redis(p: &ManagedProcess) -> Result<Redis> {
 }
 
 pub fn before_spawn(p: &ManagedProcess) -> Result<PathBuf> {
+    if let Some(port) = lifecycle::port(&p.env)? {
+        lifecycle::available(port, None)?;
+    }
     if classify(&p.command)? == Service::Redis {
         ensure!(
             p.restart_policy == RestartPolicy::Never,
@@ -109,6 +127,9 @@ pub fn before_spawn(p: &ManagedProcess) -> Result<PathBuf> {
 }
 
 pub async fn ready(p: &ManagedProcess) -> Result<()> {
+    if let Some(port) = lifecycle::port(&p.env)? {
+        return lifecycle::ready(p.pid.context("服务未启动")?, port).await;
+    }
     if classify(&p.command)? == Service::Redis {
         redis(p)?
             .connect(p.pid.context("Redis 未启动")?, false)
@@ -130,7 +151,13 @@ pub async fn stop(p: &ManagedProcess, pid: u32) -> Result<bool> {
         "进程路径或类型已变化，取消停止"
     );
     match kind {
-        Service::Generic => Ok(false),
+        Service::Generic => {
+            if let Some(line) = p.env.get(lifecycle::STOP) {
+                lifecycle::stop(p, &child, pid, line).await?;
+                return Ok(true);
+            }
+            Ok(false)
+        }
         Service::Redis => {
             redis(p)?.connect(pid, true).await?;
             Ok(true)

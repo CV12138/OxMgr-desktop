@@ -1,6 +1,7 @@
 pub(crate) mod adapter;
 mod config;
 mod host;
+pub(crate) mod lifecycle;
 mod locations;
 mod logs;
 pub(crate) mod offline;
@@ -106,7 +107,7 @@ pub enum Operation {
     Save {
         revision: String,
         original: String,
-        app: App,
+        app: Box<App>,
     },
     Remove {
         revision: String,
@@ -321,14 +322,17 @@ async fn execute(
                 }
                 manager.start_process(spec).await?
             };
-            adapter::ready(&process).await?;
+            let readiness = adapter::ready(&process)
+                .await
+                .err()
+                .map(|e| format!("{e:#}"));
             let verb = if action == "start" {
                 "启动"
             } else {
                 "重启"
             };
             Ok(
-                json!({"message":format!("{name} 已{verb}。"),"previous":previous,"current":Run::from(&process)}),
+                json!({"message":format!("{name} 已{verb}。"),"previous":previous,"current":Run::from(&process),"readinessError":readiness}),
             )
         }
     }
@@ -430,7 +434,11 @@ async fn run_cli(cfg: AppConfig, args: &[String]) -> Result<()> {
                 action: cmd.clone(),
                 expected: None,
             };
-            println!("{}", call(&cfg, op).await?);
+            let result = call(&cfg, op).await?;
+            if let Some(message) = result["readinessError"].as_str() {
+                anyhow::bail!("{message}");
+            }
+            println!("{result}");
         }
         #[cfg(feature = "verification")]
         [cmd] if cmd == "--test-request" => {

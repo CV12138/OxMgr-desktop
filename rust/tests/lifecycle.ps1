@@ -101,6 +101,75 @@ function Test-PortablePaths {
     Write-Output 'PASS relative executable, portable working and temp directories, timeout pending and restart'
 }
 
+function Test-CustomStop {
+    $dir = New-Item -ItemType Directory "$run\停机 测试"
+    $port = 39337
+    Set-Content -LiteralPath "$dir\server.ps1" -Encoding ascii -Value @'
+$ErrorActionPreference = 'Stop'
+if ($env:OXMGR_DESKTOP_INTERNAL_STOP_V1) {exit 9}
+$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,39337)
+try {
+    $listener.Start()
+    $end = [datetime]::UtcNow.AddSeconds(80)
+    while (!(Test-Path "$PSScriptRoot\done") -and [datetime]::UtcNow -lt $end) {
+        Start-Sleep -Milliseconds 60
+    }
+} finally { $listener.Stop() }
+'@
+    Set-Content -LiteralPath "$dir\stop.ps1" -Encoding ascii -Value @'
+$ErrorActionPreference = 'Stop'
+if (!$env:OXMGR_SERVICE_PID -or $env:OXMGR_DESKTOP_INTERNAL_STOP_V1) {exit 8}
+$mode = Get-Content "$PSScriptRoot\mode"
+if ($mode -eq 'error') {exit 7}
+if ($mode -eq 'timeout') {Start-Sleep -Seconds 20; exit 6}
+Set-Content -LiteralPath "$PSScriptRoot\done" -Value $env:OXMGR_SERVICE_PID
+'@
+    $pwsh = (Join-Path $PSHOME 'pwsh.exe').Replace('\','/')
+    $app = @{
+        name='custom-stop'
+        program=$pwsh
+        args='-NoProfile -NonInteractive -File server.ps1'
+        cwd='停机 测试'
+        env=@{}
+        restart_policy='never'
+        desktop_port=$port
+        desktop_stop_command="'$pwsh' -NoProfile -NonInteractive -File stop.ps1"
+        stop_timeout_secs=3
+    }
+    $cfg = Invoke-Bridge 'load'
+    $cfg = Invoke-Bridge 'save' @{original='';revision=$cfg.revision;app=$app}
+    $occupied = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,$port)
+    try {
+        $occupied.Start()
+        $failure = Invoke-Client @('start','custom-stop') -Fail
+        Assert-True ($failure.Contains('占用')) 'Port check failed'
+    } finally { $occupied.Stop() }
+    try {
+        $start = Invoke-Client @('start','custom-stop') | ConvertFrom-Json
+        $expected = $start.current.pid
+        Assert-True ((Get-NetTCPConnection -LocalPort $port -State Listen).OwningProcess -eq $expected) 'Wrong service listener'
+        $app.desktop_stop_command = './missing/stop.exe'
+        $cfg = Invoke-Bridge 'save' @{original='custom-stop';revision=$cfg.revision;app=$app}
+        Assert-True (($cfg.apps | Where-Object name -eq 'custom-stop').pending) 'Stop command change missing pending flag'
+        Invoke-Client @('restart','custom-stop') -Fail | Out-Null
+        foreach ($mode in 'error','timeout') {
+            Set-Content "$dir\mode" $mode
+            $failure = Invoke-Client @('stop','custom-stop') -Fail
+            $reason = if ($mode -eq 'error') {'返回'} else {'超时'}
+            Assert-True ($failure.Contains($reason)) "Unexpected stop error $failure"
+            Assert-True ((Get-NetTCPConnection -LocalPort $port -State Listen).OwningProcess -eq $expected) 'Service killed after stop failure'
+        }
+        Set-Content "$dir\mode" 'ok'
+        Invoke-Client @('stop','custom-stop') | Out-Null
+        Assert-True ((Get-Content "$dir\done") -eq $expected -and !(Get-Process -Id $expected -ErrorAction SilentlyContinue)) 'Graceful stop failed'
+    } finally {
+        Set-Content "$dir\mode" 'ok'
+        if (!(Test-Path "$dir\done")) { Set-Content "$dir\done" 'finish' }
+    }
+    Invoke-Bridge 'remove' @{name='custom-stop';revision=$cfg.revision} | Out-Null
+    Write-Output 'PASS TCP conflict, readiness, running stop command retained, failure and timeout preserve PID, native exit'
+}
+
 function Test-RedisLifecycle {
     $redisExe = (Resolve-Path -LiteralPath $TestRedis).Path
     Assert-True ((Split-Path $redisExe -Leaf) -ieq 'redis-server.exe') 'Invalid test Redis binary'

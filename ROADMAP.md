@@ -87,9 +87,10 @@
 - [x] [MinIO 停机安全验证](docs/verification.md#minio)（隔离单机、原生管理命令，尚未接入桌面）
 - [ ] [Qdrant 停机安全验证](docs/verification.md#qdrant)（空闲时读回通过，Windows 下 Ctrl+C 不等待 HTTP 请求完成）
 - [ ] Nacos 启停适配
-- [ ] 自定义启动与停止命令
+- [x] [自定义启动与停止命令](docs/rust-preview.md#自定义停机与端口检查)（Rust 预览版普通服务，支持显式脚本解释器）
 - [x] 自定义停止等待时间（Rust 预览版普通服务，1 到 60 秒）
-- [ ] 端口检测与健康检查
+- [x] 本机 IPv4 TCP 端口占用检测与启动就绪检查（Rust 预览版）
+- [ ] 持续健康检查和应用协议探测
 
 ## 第六阶段 · 便携性与使用体验
 

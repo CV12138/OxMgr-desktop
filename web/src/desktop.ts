@@ -5,6 +5,8 @@ export interface ServiceConfig {
   namespace?: string;
   start_order?: number | null;
   stop_timeout_secs?: number | null;
+  desktop_stop_command?: string;
+  desktop_port?: number | null;
   name: string;
   program: string;
   args: string;

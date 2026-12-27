@@ -103,6 +103,8 @@
       await click("编辑", probe);
       if (el("#stop-timeout").value !== "2") throw new Error("停止等待时间未保存");
       await click("复制配置");
+      input("#port", "39337");
+      input("#stop-command", "./tools/stop.exe --local");
       if (el("#stop-timeout").value !== "2") throw new Error("停止等待时间未复制");
       input("#start-order", "10");
       await click("保存配置");
@@ -113,6 +115,7 @@
       groups.dispatchEvent(new Event("change", { bubbles: true }));
       await wait("分组", () => el("tbody")?.textContent.includes("存储"));
       await click("编辑", () => row("ui-probe-copy"));
+      if (el("#port").value !== "39337" || el("#stop-command").value !== "./tools/stop.exe --local") throw new Error("启停配置未保存");
       input("#name", "copy-renamed");
       await click("保存配置");
       await wait("改名", () => row("copy-renamed") && !row("ui-probe-copy"));

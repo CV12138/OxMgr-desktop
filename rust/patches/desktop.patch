@@ -131,6 +131,9 @@ index 98089f5..7a08241 100644
 -        let mut command = Command::new(&spawn.program);
 +        let mut command = Command::new(program);
 +        command.creation_flags(0x08000000);
+@@ -1435 +1441 @@ impl ProcessManager {
+-            command.envs(&process.env);
++            command.envs(process.env.iter().filter(|(key, _)| !crate::desktop::lifecycle::reserved(key)));
 @@ -1477 +1483,3 @@ impl ProcessManager {
 -        let job = match job::JobObject::create().and_then(|job| {
 +        let job = if !crate::desktop::adapter::use_kill_on_close(process) {

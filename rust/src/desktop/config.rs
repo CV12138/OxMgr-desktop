@@ -1,3 +1,4 @@
+use super::lifecycle;
 use crate::{
     commands,
     hash::sha256_hex,
@@ -33,6 +34,10 @@ pub struct App {
     #[serde(default)]
     stop_timeout_secs: Option<u64>,
     #[serde(default)]
+    desktop_stop_command: String,
+    #[serde(default)]
+    desktop_port: Option<u16>,
+    #[serde(default)]
     pending: bool,
 }
 
@@ -54,6 +59,7 @@ pub fn replace(path: &Path, data: &[u8]) -> Result<()> {
 fn valid_keys<'a>(keys: impl Iterator<Item = &'a String>) -> Result<()> {
     let mut checked = HashSet::new();
     for key in keys {
+        ensure!(!lifecycle::reserved(key), "环境变量名由管理器保留");
         ensure!(
             !key.trim().is_empty()
                 && !key.contains(['\0', '\r', '\n', '='])
@@ -179,8 +185,63 @@ impl Config {
                     spec.env.values().all(|s| !s.contains('\0')),
                     "环境变量含有无效字符"
                 );
+                let desktop_stop_command = row
+                    .get("desktop_stop_command")
+                    .map(|v| v.as_str().context("停止命令需要字符串"))
+                    .transpose()?
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                let desktop_port = row
+                    .get("desktop_port")
+                    .map(|v| {
+                        v.as_integer()
+                            .and_then(|n| u16::try_from(n).ok())
+                            .filter(|n| *n > 0)
+                            .context("服务端口需为 1 到 65535")
+                    })
+                    .transpose()?;
+                if !desktop_stop_command.is_empty() || desktop_port.is_some() {
+                    ensure!(
+                        super::adapter::generic(program)?,
+                        "专用服务使用自身的停机和端口检查"
+                    );
+                }
+                if let Some(port) = desktop_port {
+                    spec.env
+                        .insert(lifecycle::PORT.to_owned(), port.to_string());
+                }
+                if !desktop_stop_command.is_empty() {
+                    ensure!(
+                        spec.restart_policy == RestartPolicy::Never,
+                        "自定义停止命令需要选择从不自动重启"
+                    );
+                    ensure!(
+                        !desktop_stop_command.contains(['\0', '\n', '\r']),
+                        "停止命令只能填写一行"
+                    );
+                    let tokens = shell_words::split(&desktop_stop_command)
+                        .context("停止命令的引号不匹配")?;
+                    let exe = tokens.first().context("缺少停止程序")?;
+                    ensure!(
+                        Path::new(exe).components().count() > 1
+                            && exe.to_ascii_lowercase().ends_with(".exe"),
+                        "停止程序需填写含目录的 EXE 路径，脚本请显式指定解释器"
+                    );
+                    let base = path
+                        .parent()
+                        .and_then(Path::to_str)
+                        .context("无法定位程序目录")?
+                        .replace('\\', "/");
+                    let line = shell_words::join(
+                        tokens.iter().map(|part| part.replace(DESKTOP_DIR, &base)),
+                    );
+                    spec.env.insert(lifecycle::STOP.to_owned(), line);
+                }
                 apps.push(App {
                     name,
+                    desktop_stop_command,
+                    desktop_port,
                     stop_timeout_secs: stop_timeout_secs.map(|s| s as u64),
                     namespace: spec.namespace.clone().unwrap_or_default(),
                     start_order: row
@@ -285,6 +346,20 @@ impl Config {
                     row.remove("stop_timeout_secs");
                 }
             }
+            if prev.is_none_or(|p| p.desktop_stop_command != a.desktop_stop_command) {
+                if a.desktop_stop_command.trim().is_empty() {
+                    row.remove("desktop_stop_command");
+                } else {
+                    row["desktop_stop_command"] = value(a.desktop_stop_command.trim());
+                }
+            }
+            if prev.is_none_or(|p| p.desktop_port != a.desktop_port) {
+                if let Some(port) = a.desktop_port {
+                    row["desktop_port"] = value(i64::from(port));
+                } else {
+                    row.remove("desktop_port");
+                }
+            }
             if prev.is_none_or(|p| p.program != a.program || p.args != a.args) {
                 let program = a.program.replace('\\', "/");
                 let command = format!("{} {}", shell_words::quote(&program), a.args);
@@ -366,6 +441,8 @@ mod tests {
             namespace: String::new(),
             start_order: None,
             stop_timeout_secs: None,
+            desktop_stop_command: String::new(),
+            desktop_port: None,
             pending: false,
         }
     }
@@ -433,6 +510,33 @@ mod tests {
             assert_eq!(file.raw.matches(DESKTOP_DIR).count(), 2);
             assert!(!file.raw.contains(directory));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_invalid_desktop_controls_before_writing() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let path = d.path().join(FILE);
+        let raw = "version=1\n";
+        fs::write(&path, raw)?;
+        let mut app = service();
+        app.desktop_port = Some(0);
+        assert!(Config::read(&path)?.edit(&path, "", Some(&app)).is_err());
+        app.desktop_port = Some(65535);
+        app.program = "redis-server.exe".into();
+        assert!(Config::read(&path)?.edit(&path, "", Some(&app)).is_err());
+        app.program = "demo.exe".into();
+        for line in ["stop.exe", "./stop.cmd", "./stop.exe\nx", "a '"] {
+            app.desktop_stop_command = line.into();
+            assert!(Config::read(&path)?.edit(&path, "", Some(&app)).is_err());
+        }
+        app.desktop_stop_command = "./bin/stop.exe".into();
+        app.restart_policy = RestartPolicy::Always;
+        assert!(Config::read(&path)?.edit(&path, "", Some(&app)).is_err());
+        app.restart_policy = RestartPolicy::Never;
+        app.env.insert(lifecycle::STOP.to_lowercase(), "x".into());
+        assert!(Config::read(&path)?.edit(&path, "", Some(&app)).is_err());
+        assert_eq!(fs::read_to_string(path)?, raw);
         Ok(())
     }
 

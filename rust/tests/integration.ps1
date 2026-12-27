@@ -117,6 +117,7 @@ try {
     if (!$PanelOnly) {
         Test-Lifecycle
         Test-PortablePaths
+        Test-CustomStop
         Test-Batch
         Test-ExitScope
         if ($TestRedis) { Test-Recovery }

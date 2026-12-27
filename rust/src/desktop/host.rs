@@ -134,6 +134,9 @@ impl Session {
                 let data = call(cfg, op).await?;
                 if req.method == "action" {
                     self.track(&data)?;
+                    if let Some(message) = data["readinessError"].as_str() {
+                        anyhow::bail!("{message}");
+                    }
                 }
                 Ok(data)
             }

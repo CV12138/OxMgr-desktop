@@ -41,6 +41,8 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
   const [group, setGroup] = useState(initial?.namespace ?? "");
   const [order, setOrder] = useState(initial?.start_order?.toString() ?? "");
   const [stopTimeout, setStopTimeout] = useState(initial?.stop_timeout_secs?.toString() ?? "");
+  const [stopCommand, setStopCommand] = useState(initial?.desktop_stop_command ?? "");
+  const [port, setPort] = useState(initial?.desktop_port?.toString() ?? "");
   const [policy, setPolicy] = useState<ServiceConfig["restart_policy"]>(initial?.restart_policy ?? "never");
   const [env, setEnv] = useState(() => envText(initial?.env ?? {}));
   const [error, setError] = useState("");
@@ -103,6 +105,8 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
           namespace: group.trim(),
           start_order: order === "" ? null : Number(order),
           stop_timeout_secs: stopTimeout === "" ? null : Number(stopTimeout),
+          desktop_stop_command: stopCommand.trim(),
+          desktop_port: port === "" ? null : Number(port),
         } : {}),
         restart_policy: policy, env: multiline && initial ? initial.env : parseEnv(env),
       });
@@ -154,12 +158,6 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
                 value={order} onChange={(e) => setOrder(e.target.value)} placeholder="数字越小越靠前，留空按文件顺序" />
             </div>
           </div>}
-          {desktop.management && <div className="field">
-            <label htmlFor="stop-timeout">停止等待时间（秒）</label>
-            <input id="stop-timeout" type="number" min="1" max="60" step="1"
-              value={stopTimeout} onChange={(e) => setStopTimeout(e.target.value)} placeholder="1 至 60，留空继承默认值" />
-            <span className="hint">普通服务超时后可能被强制结束。未配置默认值时等待 5 秒。专用停机流程单独计时。</span>
-          </div>}
           <div className="field">
             <label htmlFor="program">程序路径</label>
             <div className="edit-path">
@@ -181,6 +179,28 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
               <button type="button" className="btn" onClick={() => void pick("directory")}>选择目录</button>
             </div>
           </div>
+          {desktop.management && <>
+            <div className="edit-pair">
+              <div className="field">
+                <label htmlFor="port">本机 TCP 端口</label>
+                <input id="port" type="number" min="1" max="65535" step="1" value={port}
+                  onChange={(e) => setPort(e.target.value)} placeholder="可选，例 6333" />
+                <span className="hint">仅检查端口占用和启动就绪，不修改服务端口。</span>
+              </div>
+              <div className="field">
+                <label htmlFor="stop-timeout">停止等待时间（秒）</label>
+                <input id="stop-timeout" type="number" min="1" max="60" step="1"
+                  value={stopTimeout} onChange={(e) => setStopTimeout(e.target.value)} placeholder="1 至 60，留空继承默认值" />
+                <span className="hint">默认 5 秒。专用停机流程单独计时。</span>
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="stop-command">自定义停止命令</label>
+              <input id="stop-command" value={stopCommand} onChange={(e) => setStopCommand(e.target.value)}
+                placeholder="可选，例 ./tools/stop.exe --local" />
+              <span className="hint">{stopCommand.trim() ? "仅支持从不自动重启。命令失败或超时不会强制结束服务。请勿填写密码。" : "普通服务留空使用通用停止，超时可能强制结束进程树。Redis 请留空。"}</span>
+            </div>
+          </>}
           <div className="field">
             <div className="edit-head">
               <label htmlFor="env">环境变量</label>
