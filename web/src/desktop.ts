@@ -4,6 +4,7 @@ export interface ServiceConfig {
   pending?: boolean;
   namespace?: string;
   start_order?: number | null;
+  stop_timeout_secs?: number | null;
   name: string;
   program: string;
   args: string;

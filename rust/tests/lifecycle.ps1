@@ -64,6 +64,43 @@ function Test-Lifecycle {
     if ($TestRedis) {Test-RedisLifecycle}
 }
 
+function Test-PortablePaths {
+    $file = "$run\oxfile.toml"
+    $folder = New-Item -ItemType Directory "$run\本地 工具"
+    $copy = Join-Path $folder 'ping.exe'
+    Copy-Item -LiteralPath "$env:SystemRoot\System32\ping.exe" -Destination $copy
+    $base = '${OXMGR_DESKTOP_DIR}'
+    $app = @{
+        name='portable'
+        program='./本地 工具/ping.exe'
+        args='-t 127.0.0.1'
+        cwd="$base/本地 工具"
+        env=@{TEMP="$base/本地 工具/tmp";TMP="$base/本地 工具/tmp"}
+        restart_policy='never'
+        stop_timeout_secs=1
+    }
+    $cfg = Invoke-Bridge 'load'
+    $cfg = Invoke-Bridge 'save' @{original='';revision=$cfg.revision;app=$app}
+    $first = Invoke-Client @('start','portable') | ConvertFrom-Json
+    Assert-True ((Get-Process -Id $first.current.pid).Path -eq $copy) 'Relative exe resolved incorrectly'
+    Assert-True (Test-Path "$folder\tmp" -PathType Container) 'Portable temp missing'
+    $app.stop_timeout_secs = 2
+    $cfg = Invoke-Bridge 'save' @{original='portable';revision=$cfg.revision;app=$app}
+    Assert-True (($cfg.apps | Where-Object name -eq 'portable').pending -eq $true) 'Timeout did not trigger pending'
+    $app.program = "$base/本地 工具/ping.exe"
+    $cfg = Invoke-Bridge 'save' @{original='portable';revision=$cfg.revision;app=$app}
+    $second = Invoke-Client @('restart','portable') | ConvertFrom-Json
+    Assert-True ((Get-Process -Id $second.current.pid).Path -eq $copy) 'Directory variable resolved incorrectly'
+    $registered = Invoke-Client @('status','portable') | ConvertFrom-Json
+    Assert-True ($registered.stop_timeout_secs -eq 2) 'Manager did not apply custom stop timeout'
+    $saved = (Invoke-Bridge 'load').apps | Where-Object name -eq 'portable'
+    Assert-True (!$saved.pending -and $saved.program -eq $app.program -and $saved.stop_timeout_secs -eq 2) 'Lost portable settings'
+    Assert-True ((Get-Content $file -Raw).Contains($base)) 'Missing portable variable'
+    Invoke-Client @('stop','portable') | Out-Null
+    Invoke-Bridge 'remove' @{revision=$cfg.revision;name='portable'} | Out-Null
+    Write-Output 'PASS relative executable, portable working and temp directories, timeout pending and restart'
+}
+
 function Test-RedisLifecycle {
     $redisExe = (Resolve-Path -LiteralPath $TestRedis).Path
     Assert-True ((Split-Path $redisExe -Leaf) -ieq 'redis-server.exe') 'Invalid test Redis binary'

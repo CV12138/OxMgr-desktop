@@ -16,6 +16,7 @@ use std::{
 use toml_edit::{value, ArrayOfTables, DocumentMut, Item, Table};
 
 pub const FILE: &str = "oxfile.toml";
+const DESKTOP_DIR: &str = "${OXMGR_DESKTOP_DIR}";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct App {
@@ -29,6 +30,8 @@ pub struct App {
     namespace: String,
     #[serde(default)]
     start_order: Option<i32>,
+    #[serde(default)]
+    stop_timeout_secs: Option<u64>,
     #[serde(default)]
     pending: bool,
 }
@@ -100,10 +103,16 @@ impl Config {
                 .all(|(k, _)| matches!(k, "version" | "defaults" | "apps")),
             "oxfile.toml 顶层只支持 version、defaults 和 apps"
         );
+        if let Some(timeout) = doc.get("defaults").and_then(|d| d.get("stop_timeout_secs")) {
+            ensure!(
+                timeout.as_integer().is_some_and(|s| (1..=60).contains(&s)),
+                "默认停止等待时间需为 1 到 60 秒"
+            );
+        }
         let empty = doc
             .get("apps")
             .is_none_or(|v| v.as_array().is_some_and(|a| a.is_empty()));
-        let specs = if empty {
+        let mut specs = if empty {
             vec![]
         } else {
             let resolved = oxfile::parse_with_profile(path, text, None).map_err(|_| {
@@ -128,7 +137,7 @@ impl Config {
                 tables.len() == specs.len(),
                 "暂不支持 disabled 条目，请直接编辑文件"
             );
-            for (row, spec) in tables.iter().zip(&specs) {
+            for (row, spec) in tables.iter().zip(&mut specs) {
                 let name = spec.name.clone().context("缺少服务名")?;
                 valid_name(&name)?;
                 ensure!(
@@ -136,7 +145,22 @@ impl Config {
                     "服务名重复，请检查大小写"
                 );
                 let words = shell_words::split(&spec.command)?;
+                let stop_timeout_secs = row.get("stop_timeout_secs").and_then(Item::as_integer);
+                ensure!(
+                    stop_timeout_secs.is_none_or(|s| (1..=60).contains(&s)),
+                    "{name} 的停止等待时间需为 1 到 60 秒"
+                );
                 let (program, args) = words.split_first().context("缺少程序")?;
+                if spec.command.contains(DESKTOP_DIR) {
+                    let base = path
+                        .parent()
+                        .and_then(Path::to_str)
+                        .context("无法定位程序目录")?
+                        .replace('\\', "/");
+                    spec.command = shell_words::join(
+                        words.iter().map(|part| part.replace(DESKTOP_DIR, &base)),
+                    );
+                }
                 ensure!(
                     !program.trim().is_empty() && !spec.command.contains(['\0', '\r', '\n']),
                     "程序或参数无效"
@@ -157,6 +181,7 @@ impl Config {
                 );
                 apps.push(App {
                     name,
+                    stop_timeout_secs: stop_timeout_secs.map(|s| s as u64),
                     namespace: spec.namespace.clone().unwrap_or_default(),
                     start_order: row
                         .get("start_order")
@@ -252,6 +277,14 @@ impl Config {
                     row.remove("start_order");
                 }
             }
+            if prev.is_none_or(|p| p.stop_timeout_secs != a.stop_timeout_secs) {
+                if let Some(seconds) = a.stop_timeout_secs {
+                    ensure!((1..=60).contains(&seconds), "停止等待时间需为 1 到 60 秒");
+                    row["stop_timeout_secs"] = value(seconds as i64);
+                } else {
+                    row.remove("stop_timeout_secs");
+                }
+            }
             if prev.is_none_or(|p| p.program != a.program || p.args != a.args) {
                 let program = a.program.replace('\\', "/");
                 let command = format!("{} {}", shell_words::quote(&program), a.args);
@@ -332,6 +365,7 @@ mod tests {
             restart_policy: RestartPolicy::Never,
             namespace: String::new(),
             start_order: None,
+            stop_timeout_secs: None,
             pending: false,
         }
     }
@@ -376,6 +410,59 @@ mod tests {
             assert!(saved.raw.contains("# custom"));
             assert_eq!(saved.raw.matches("restart_policy").count(), 1);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn portable_command_is_expanded_after_splitting() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let mut app = service();
+        app.program = format!("{DESKTOP_DIR}/含 空格/app.exe");
+        app.args = format!("--config '{DESKTOP_DIR}/配置 文件.toml'");
+        for directory in ["设备 一", "设备 '二'"] {
+            let base = d.path().join(directory);
+            fs::create_dir_all(&base)?;
+            let path = base.join(FILE);
+            fs::write(&path, "version=1\n")?;
+            let file = Config::read(&path)?.edit(&path, "", Some(&app))?;
+            let words = shell_words::split(&file.specs[0].command)?;
+            assert_eq!(words.len(), 3);
+            assert_eq!(Path::new(&words[0]), base.join("含 空格/app.exe"));
+            assert_eq!(Path::new(&words[2]), base.join("配置 文件.toml"));
+            assert_eq!(file.apps[0].program, app.program);
+            assert_eq!(file.raw.matches(DESKTOP_DIR).count(), 2);
+            assert!(!file.raw.contains(directory));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn stop_timeout_override_and_inheritance() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let path = d.path().join(FILE);
+        fs::write(&path, "version=1\n[defaults]\nstop_timeout_secs=12\n")?;
+        let mut app = service();
+        let mut file = Config::read(&path)?.edit(&path, "", Some(&app))?;
+        assert_eq!(file.specs[0].stop_timeout_secs, 12);
+        assert_eq!(file.apps[0].stop_timeout_secs, None);
+        for seconds in [1, 60] {
+            app.stop_timeout_secs = Some(seconds);
+            file = file.edit(&path, "test", Some(&app))?;
+            assert_eq!(file.specs[0].stop_timeout_secs, seconds);
+            assert_eq!(file.apps[0].stop_timeout_secs, Some(seconds));
+        }
+        let raw = fs::read_to_string(&path)?;
+        for invalid in [0, 61, u64::MAX] {
+            app.stop_timeout_secs = Some(invalid);
+            assert!(Config::read(&path)?
+                .edit(&path, "test", Some(&app))
+                .is_err());
+            assert_eq!(fs::read_to_string(&path)?, raw);
+        }
+        app.stop_timeout_secs = None;
+        file = file.edit(&path, "test", Some(&app))?;
+        assert_eq!(file.specs[0].stop_timeout_secs, 12);
+        assert_eq!(file.raw.matches("stop_timeout_secs").count(), 1);
         Ok(())
     }
 

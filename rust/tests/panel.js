@@ -92,12 +92,18 @@
       input("#args", "/d /c mixed.cmd");
       input("#namespace", "存储");
       input("#start-order", "20");
+      input("#cwd", ".");
+      await click("使用独立临时目录");
+      if (!el("#env").value.includes("TEMP=${OXMGR_DESKTOP_DIR}/./tmp")) throw new Error("独立临时目录未使用程序目录变量");
+      input("#stop-timeout", "2");
       input("#env", "GREETING=你好 $$100");
       await click("保存配置");
       const probe = () => row("ui-probe");
       await wait("仅保存", () => probe()?.textContent.includes("已停止"));
       await click("编辑", probe);
+      if (el("#stop-timeout").value !== "2") throw new Error("停止等待时间未保存");
       await click("复制配置");
+      if (el("#stop-timeout").value !== "2") throw new Error("停止等待时间未复制");
       input("#start-order", "10");
       await click("保存配置");
       await wait("复制", () => row("ui-probe-copy"));
@@ -118,6 +124,7 @@
       await wait("运行", () => probe()?.textContent.includes("运行中"));
       await click("编辑", probe);
       input("#env", "GREETING=修改后");
+      input("#stop-timeout", "1");
       await click("保存配置");
       await wait("待应用", () => probe()?.textContent.includes("重启后生效"));
       await click("重启", probe);

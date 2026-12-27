@@ -4,6 +4,8 @@
 
 ## 尚未发布
 
+- Rust 预览版增加便携路径示例和程序目录变量，支持为普通服务设置停止等待时间。通过 GitHub Releases 真实接口验证版本判断。
+
 - 增加 [MinIO 原生停机测试](docs/verification.md#minio)，验证错误口令保护、停机后端口释放和重启后的对象完整性。桌面端尚未集成该命令。
 - 增加 [Qdrant 重启读回测试](docs/verification.md#qdrant)，明确 Windows Ctrl+C 可能中断在途 HTTP 请求的限制。
 

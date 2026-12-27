@@ -40,6 +40,7 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
   const [cwd, setCwd] = useState(initial?.cwd ?? "");
   const [group, setGroup] = useState(initial?.namespace ?? "");
   const [order, setOrder] = useState(initial?.start_order?.toString() ?? "");
+  const [stopTimeout, setStopTimeout] = useState(initial?.stop_timeout_secs?.toString() ?? "");
   const [policy, setPolicy] = useState<ServiceConfig["restart_policy"]>(initial?.restart_policy ?? "never");
   const [env, setEnv] = useState(() => envText(initial?.env ?? {}));
   const [error, setError] = useState("");
@@ -47,6 +48,11 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
   const [copying, setCopying] = useState(false);
   const [removing, setRemoving] = useState(false);
   const locked = registered && !copying;
+  const base = "${OXMGR_DESKTOP_DIR}";
+  const portable = desktop.management && cwd.trim().length > 0 && (
+    cwd.trim() === base || cwd.trim().startsWith(base + "/") || cwd.trim().startsWith(base + "\\") ||
+    !/^[\\/~$]|^[a-z]:/i.test(cwd.trim())
+  );
   const multiline = Object.values(initial?.env ?? {}).some((v) => /[\r\n]/.test(v));
   useModal(form, onClose, { dismissible: !busy, initialFocus: registered ? programField : nameField });
 
@@ -68,7 +74,11 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
 
   const setTemp = () => {
     try {
-      const directory = cwd.trim().replace(/[\\/]+$/, "") + "/tmp";
+      let path = cwd.trim().replace(/\\/g, "/").replace(/\/+$/, "");
+      if (portable && path !== base && !path.startsWith(base + "/")) {
+        path = base + "/" + path;
+      }
+      const directory = path + "/tmp";
       const variables = parseEnv(env);
       for (const key of ["TEMP", "TMP"]) {
         const current = Object.keys(variables).find((k) => k.toUpperCase() === key);
@@ -89,7 +99,11 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
     try {
       const config = await desktop.save(revision, copying ? "" : initial?.name ?? "", {
         name: name.trim(), program: program.trim(), cwd: cwd.trim(), args: args.trim(),
-        ...(desktop.management ? { namespace: group.trim(), start_order: order === "" ? null : Number(order) } : {}),
+        ...(desktop.management ? {
+          namespace: group.trim(),
+          start_order: order === "" ? null : Number(order),
+          stop_timeout_secs: stopTimeout === "" ? null : Number(stopTimeout),
+        } : {}),
         restart_policy: policy, env: multiline && initial ? initial.env : parseEnv(env),
       });
       onSaved(config);
@@ -140,6 +154,12 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
                 value={order} onChange={(e) => setOrder(e.target.value)} placeholder="数字越小越靠前，留空按文件顺序" />
             </div>
           </div>}
+          {desktop.management && <div className="field">
+            <label htmlFor="stop-timeout">停止等待时间（秒）</label>
+            <input id="stop-timeout" type="number" min="1" max="60" step="1"
+              value={stopTimeout} onChange={(e) => setStopTimeout(e.target.value)} placeholder="1 至 60，留空继承默认值" />
+            <span className="hint">普通服务超时后可能被强制结束。未配置默认值时等待 5 秒。专用停机流程单独计时。</span>
+          </div>}
           <div className="field">
             <label htmlFor="program">程序路径</label>
             <div className="edit-path">
@@ -147,6 +167,7 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
                 onChange={(e) => setProgram(e.target.value)} />
               <button type="button" className="btn" onClick={() => void pick("program")}>选择程序</button>
             </div>
+            {desktop.management && <span className="hint">相对路径以管理器所在目录为准，也可以填写 {base}/tools/app.exe。</span>}
           </div>
           <div className="field">
             <label htmlFor="args">启动参数</label>
@@ -165,8 +186,8 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
               <label htmlFor="env">环境变量</label>
               <span className="hint">每行一个 KEY=VALUE，明文保存</span>
               <span className="spacer" />
-              <button type="button" className="link-btn" disabled={multiline || !/^[a-z]:[\\/]/i.test(cwd.trim())} onClick={setTemp}
-                title="将 TEMP 和 TMP 设为工作目录下的 tmp，需要绝对路径">使用独立临时目录</button>
+              <button type="button" className="link-btn" disabled={multiline || (!portable && !/^[a-z]:[\\/]/i.test(cwd.trim()))} onClick={setTemp}
+                title="将 TEMP 和 TMP 设为工作目录下的 tmp">使用独立临时目录</button>
             </div>
             <textarea id="env" value={env} onChange={(e) => setEnv(e.target.value)} readOnly={multiline}
               placeholder={"PORT=6333\nLOG_LEVEL=info"} rows={3} />

@@ -58,6 +58,10 @@ fn query(manual: bool) -> Result<Value> {
             env!("CARGO_PKG_VERSION"),
         );
     }
+    latest(env!("CARGO_PKG_VERSION"))
+}
+
+fn latest(current: &str) -> Result<Value> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(8)))
         .max_redirects(0)
@@ -74,7 +78,7 @@ fn query(manual: bool) -> Result<Value> {
         .with_config()
         .limit(524288)
         .read_to_string()?;
-    compare(&serde_json::from_str(&text)?, env!("CARGO_PKG_VERSION"))
+    compare(&serde_json::from_str(&text)?, current)
 }
 
 pub fn check(manual: bool) -> Value {
@@ -103,6 +107,15 @@ pub fn open() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "uses the public GitHub Releases API"]
+    fn live_release_check() -> Result<()> {
+        let result = latest("0.0.1")?;
+        assert_eq!(result["status"], "available");
+        println!("Latest stable release {}", result["version"]);
+        Ok(())
+    }
+
     #[test]
     fn stable_only_and_semver() -> Result<()> {
         let mut data = json!({"draft":false,"prerelease":false,"tag_name":"v0.10.0"});
