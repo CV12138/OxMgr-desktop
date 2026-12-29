@@ -25,9 +25,13 @@ type Toast = { id: number; text: string; bad: boolean };
 const FILTERS: { id: Filter; label: string; accepts: (p: ManagedProcess) => boolean }[] = [
   { id: "all", label: "全部", accepts: () => true },
   { id: "running", label: "运行中", accepts: (p) => p.status === "running" },
-  { id: "issues", label: "异常", accepts: (p) => ISSUE_STATUSES.includes(p.status) || lastRunFailed(p) || p.health_status === "unhealthy" || (p.status === "running" && !!p.last_error) },
+  { id: "issues", label: "异常", accepts: hasIssue },
   { id: "stopped", label: "已停止", accepts: (p) => p.status === "stopped" },
 ];
+
+function hasIssue(p: ManagedProcess): boolean {
+  return ISSUE_STATUSES.includes(p.status) || lastRunFailed(p) || p.health_status === "unhealthy" || (p.status === "running" && !!p.last_error);
+}
 
 function lastRunFailed(process: ManagedProcess): boolean {
   const last = process.job_runs?.at(-1);
@@ -209,7 +213,7 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
   }, [processes, query, filter, grouped]);
 
   const hasNamespaces = processes.some((p) => p.namespace);
-  const issues = processes.filter((p) => ISSUE_STATUSES.includes(p.status) || lastRunFailed(p));
+  const issues = processes.filter(hasIssue);
   const services = processes.filter((p) => !p.schedule);
   const runningServices = services.filter((p) => p.status === "running").length;
   const totalCpu = live.cpuHistory.at(-1) ?? 0;

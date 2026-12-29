@@ -22,6 +22,10 @@ export interface ManagedProcess {
   stdout_log: string;
   stderr_log: string;
   health_status: HealthStatus;
+  health_check?: { interval_secs: number; timeout_secs: number; max_failures: number } | null;
+  last_health_check?: number | null;
+  next_health_check?: number | null;
+  health_failures?: number;
   last_health_error: string | null;
   last_error: string | null;
   cpu_percent: number;

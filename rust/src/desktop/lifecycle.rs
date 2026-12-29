@@ -21,7 +21,9 @@ pub const STOP: &str = "OXMGR_DESKTOP_INTERNAL_STOP_V1";
 pub const PORT: &str = "OXMGR_DESKTOP_INTERNAL_PORT_V1";
 
 pub fn reserved(key: &str) -> bool {
-    key.eq_ignore_ascii_case(STOP) || key.eq_ignore_ascii_case(PORT)
+    [STOP, PORT, "OXMGR_SERVICE_PID", "OXMGR_SERVICE_PORT"]
+        .iter()
+        .any(|name| key.eq_ignore_ascii_case(name))
 }
 
 pub fn port(env: &HashMap<String, String>) -> Result<Option<u16>> {

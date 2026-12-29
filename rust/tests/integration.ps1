@@ -2,12 +2,16 @@
 param(
     [string]$Binary = "$PSScriptRoot\..\target\debug\OxMgrDesktop.exe",
     [string]$TestRedis,
+    [string]$TestMySQL,
+    [switch]$DatabaseOnly,
+    [switch]$TimersOnly,
     [switch]$PanelOnly
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\lifecycle.ps1"
 . "$PSScriptRoot\proof.ps1"
 . "$PSScriptRoot\timers.ps1"
+. "$PSScriptRoot\mysql.ps1"
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $run = New-Item -ItemType Directory -Path "$root\.lab\rust-验证 $([guid]::NewGuid().ToString('N'))"
 $exe = Join-Path $run.FullName 'OxMgrDesktop.exe'
@@ -111,6 +115,16 @@ if (Get-Listeners) {throw 'Test ports already occupied'}
 Write-Output "Isolated run in $run"
 try {
     Assert-True ((Invoke-Client @('--version')) -eq 'oxmgr 0.7.0') 'Engine version'
+    if ($DatabaseOnly -or $TimersOnly) {
+        $script:daemon = Start-Client @('daemon','run')
+        Wait-Condition 'isolated daemon' { @(Get-Listeners).Count -eq 2 }
+        Assert-True ((Get-TestDaemon).Id -eq $daemon.Id) 'Wrong test daemon'
+        if ($DatabaseOnly) {
+            if (!$TestMySQL) {throw 'Missing MySQL installation path'}
+            Test-MySqlInstance $TestMySQL
+        } else {Test-Health}
+        return
+    }
     Test-Panel
     if (!$PanelOnly) {
         Test-Lifecycle
@@ -119,7 +133,10 @@ try {
         Test-StopProof
         Test-Schedule
         Test-CronRestart
+        Test-ExitPolicies
+        Test-Health
         Test-Batch
+        if ($TestMySQL) {Test-MySqlInstance $TestMySQL}
         Test-ExitScope
         if ($TestRedis) { Test-Recovery }
     }

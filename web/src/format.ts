@@ -46,7 +46,7 @@ export function commandLine(process: ManagedProcess): string {
 }
 
 export function statusLabel(status: ProcessStatus): string {
-  return { running: "运行中", stopped: "已停止", crashed: "已崩溃", errored: "启动失败", restarting: "重启中", scheduled: "已计划" }[status] ?? status;
+  return { running: "运行中", stopped: "已停止", crashed: "已崩溃", errored: "异常停止", restarting: "重启中", scheduled: "已计划" }[status] ?? status;
 }
 
 /** Log files prefix every line with `YYYY-MM-DD HH:MM:SS: `. */

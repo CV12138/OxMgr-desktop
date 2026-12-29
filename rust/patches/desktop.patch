@@ -18,7 +18,7 @@ index c264d1f..e8bd935 100644
 +}
 +
 diff --git a/src/daemon.rs b/src/daemon.rs
-index ce12bd8..1b408c6 100644
+index ce12bd8..38175c5 100644
 --- a/src/daemon.rs
 +++ b/src/daemon.rs
 @@ -62,0 +63 @@ enum ManagerCommand {
@@ -38,33 +38,46 @@ index ce12bd8..1b408c6 100644
 +                            let _ = event_tx.send(std::sync::Arc::new(BusEvent::daemon_shutdown()));
 +                            break;
 +                        }
-@@ -198 +204 @@ pub async fn run_foreground(config: AppConfig) -> Result<()> {
+@@ -189,0 +196,12 @@ pub async fn run_foreground(config: AppConfig) -> Result<()> {
++            Some(outcome) = manager.checks.join_next(), if !manager.checks.is_empty() => {
++                match outcome {
++                    Ok(report) => {
++                        if let Err(err) = manager.finish_check(report).await {
++                            error!("failed to process health result: {err:#}");
++                        }
++                    }
++                    Err(err) => error!("health worker failed: {err}"),
++                }
++                snapshot.publish(&manager).await;
++                reset_restart_sleep(restart_sleep.as_mut(), &manager);
++            }
+@@ -198 +216 @@ pub async fn run_foreground(config: AppConfig) -> Result<()> {
 -                if let Err(err) = manager.run_scheduled_restarts().await {
 +                if let Err(err) = manager.run_timers().await {
-@@ -221,0 +228,4 @@ pub async fn run_foreground(config: AppConfig) -> Result<()> {
+@@ -221,0 +240,4 @@ pub async fn run_foreground(config: AppConfig) -> Result<()> {
 +                if let Err(err) = crate::desktop::stop_for_signal(&mut manager).await {
 +                    warn!("停止失败，保留管理器 {err}");
 +                    continue;
 +                }
-@@ -426,0 +437 @@ async fn handle_client(
+@@ -426,0 +449 @@ async fn handle_client(
 +    let (written_tx, written) = oneshot::channel();
-@@ -431 +442 @@ async fn handle_client(
+@@ -431 +454 @@ async fn handle_client(
 -            send_ipc_command(&command_tx, authenticated.request.clone()).await?
 +            send_ipc_command(&command_tx, authenticated.request.clone(), written).await?
-@@ -433 +444,3 @@ async fn handle_client(
+@@ -433 +456,3 @@ async fn handle_client(
 -    ipc::respond(&mut conn, &authenticated, &response).await
 +    let result = ipc::respond(&mut conn, &authenticated, &response).await;
 +    let _ = written_tx.send(());
 +    result
-@@ -440,0 +454,3 @@ async fn execute_request(
+@@ -440,0 +466,3 @@ async fn execute_request(
 +    if let Some(reply) = crate::desktop::dispatch(&request, manager, shutdown_tx).await {
 +        return reply;
 +    }
-@@ -441,0 +458 @@ async fn execute_request(
+@@ -441,0 +470 @@ async fn execute_request(
 +        IpcRequest::Desktop { .. } => IpcResponse::error("未识别的桌面请求"),
-@@ -594,0 +612 @@ async fn send_ipc_command(
+@@ -594,0 +624 @@ async fn send_ipc_command(
 +    written: oneshot::Receiver<()>,
-@@ -600,0 +619 @@ async fn send_ipc_command(
+@@ -600,0 +631 @@ async fn send_ipc_command(
 +            written,
 diff --git a/src/daemon/dashboard.rs b/src/daemon/dashboard.rs
 index 75fc79d..0fe8c96 100644
@@ -115,42 +128,57 @@ index d1b079f..64771c6 100644
 @@ -318 +318 @@ pub struct ManagedProcess {
 -    #[serde(skip)]
 +    #[serde(default)]
+diff --git a/src/process/fingerprint.rs b/src/process/fingerprint.rs
+index eab1272..c9706f4 100644
+--- a/src/process/fingerprint.rs
++++ b/src/process/fingerprint.rs
+@@ -58,0 +59,3 @@ impl ManagedProcess {
++        if let Some(check) = &mut clone.health_check {
++            check.command.clear();
++        }
 diff --git a/src/process_manager.rs b/src/process_manager.rs
-index 98089f5..93f9153 100644
+index 98089f5..1ec3324 100644
 --- a/src/process_manager.rs
 +++ b/src/process_manager.rs
-@@ -89 +89,2 @@ fn forward_log_pipe<R>(
+@@ -61,0 +62,2 @@ mod health;
++#[path = "../../src/desktop/monitor.rs"]
++mod monitor;
+@@ -89 +91,2 @@ fn forward_log_pipe<R>(
 -        let mut buffer = String::new();
 +        let mut bytes = Vec::new();
 +        let date_format = date_format.or_else(|| Some("%Y-%m-%d %H:%M:%S".into()));
-@@ -92,2 +93,2 @@ fn forward_log_pipe<R>(
+@@ -92,2 +95,2 @@ fn forward_log_pipe<R>(
 -            buffer.clear();
 -            match reader.read_line(&mut buffer).await {
 +            bytes.clear();
 +            match reader.read_until(b'\n', &mut bytes).await {
-@@ -95,0 +97 @@ fn forward_log_pipe<R>(
+@@ -95,0 +99 @@ fn forward_log_pipe<R>(
 +                    let buffer = crate::desktop::decode_log(&bytes);
-@@ -193,0 +196,3 @@ pub struct ProcessManager {
+@@ -193,0 +198,4 @@ pub struct ProcessManager {
++    pub(crate) checks: tokio::task::JoinSet<monitor::Report>,
 +    children: HashMap<u32, crate::desktop::platform::Process>,
 +    paused: std::collections::HashSet<u64>,
 +    pub(crate) activations: HashMap<String, String>,
-@@ -249,0 +255,3 @@ impl ProcessManager {
+@@ -249,0 +258,4 @@ impl ProcessManager {
++            checks: tokio::task::JoinSet::new(),
 +            children: HashMap::new(),
 +            paused: Default::default(),
 +            activations: HashMap::new(),
-@@ -329,0 +338,5 @@ impl ProcessManager {
+@@ -329,0 +342,6 @@ impl ProcessManager {
 +            if process.desired_state == DesiredState::Stopped {
++                process.next_health_check = None;
 +                process.next_cron_restart = None;
 +                process.next_run_at = None;
 +                continue;
 +            }
-@@ -363,3 +376 @@ impl ProcessManager {
+@@ -363,3 +381 @@ impl ProcessManager {
 -        self.run_scheduled_restarts().await?;
 -        self.run_cron_restarts().await?;
 -        self.run_due_jobs().await?;
 +        self.run_timers().await?;
-@@ -369 +380,7 @@ impl ProcessManager {
+@@ -369,2 +385,9 @@ impl ProcessManager {
 -        self.run_watch_checks().await?;
+-        self.run_health_checks().await
 +        self.run_watch_checks().await
 +    }
 +
@@ -158,7 +186,9 @@ index 98089f5..93f9153 100644
 +        self.run_scheduled_restarts().await?;
 +        self.run_cron_restarts().await?;
 +        self.run_due_jobs().await?;
-@@ -558,0 +576,8 @@ impl ProcessManager {
++        self.start_checks();
++        Ok(())
+@@ -558,0 +582,8 @@ impl ProcessManager {
 +    fn pause_automation(&mut self, name: &str, reason: String) {
 +        if let Some(p) = self.processes.get_mut(name) {
 +            self.paused.insert(p.id);
@@ -167,7 +197,7 @@ index 98089f5..93f9153 100644
 +        }
 +    }
 +
-@@ -570,2 +595,7 @@ impl ProcessManager {
+@@ -570,2 +601,18 @@ impl ProcessManager {
 -            let timeout = Duration::from_secs(process.stop_timeout_secs.max(1));
 -            terminate_pid(pid, process.stop_signal.as_deref(), timeout).await?;
 +            if let Err(err) = crate::desktop::adapter::stop(&process, pid, self.children.get(&pid)).await {
@@ -177,14 +207,26 @@ index 98089f5..93f9153 100644
 +                }
 +                return Err(err);
 +            }
-@@ -574,0 +605,2 @@ impl ProcessManager {
++            let now = now_epoch_secs();
++            process.last_exit_code = Some(0);
++            process.last_stopped_at = Some(now);
++            if process.is_job() {
++                let started = process.last_started_at.unwrap_or(now);
++                let trigger = self.job_triggers.remove(&name).unwrap_or(crate::process::JobTrigger::Schedule);
++                scheduled::record_run(&mut process, started, now, Some(0), None, true, trigger);
++                if let Some(run) = process.job_runs.last() {
++                    self.emit(BusEvent::job_finished(EventProcessInfo::from(&process), run, None, vec![]));
++                }
++            }
+@@ -574,0 +622,2 @@ impl ProcessManager {
 +        process.next_run_at = None;
 +        process.next_cron_restart = None;
-@@ -587,0 +620,3 @@ impl ProcessManager {
+@@ -587,0 +637,4 @@ impl ProcessManager {
 +        self.paused.remove(&process.id);
++        process.last_health_error = None;
 +        process.last_error = None;
 +        self.activations.remove(&name);
-@@ -599,27 +634,3 @@ impl ProcessManager {
+@@ -599,27 +652,3 @@ impl ProcessManager {
 -        let mut stopped = Vec::with_capacity(names.len());
 -
 -        for name in &names {
@@ -215,10 +257,10 @@ index 98089f5..93f9153 100644
 +        let mut stopped = Vec::new();
 +        for name in names {
 +            stopped.push(self.stop_process(&name).await?);
-@@ -627,2 +637,0 @@ impl ProcessManager {
+@@ -627,2 +655,0 @@ impl ProcessManager {
 -
 -        self.save()?;
-@@ -664,2 +673,5 @@ impl ProcessManager {
+@@ -664,2 +691,5 @@ impl ProcessManager {
 -            let timeout = Duration::from_secs(existing.stop_timeout_secs.max(1));
 -            terminate_pid(pid, existing.stop_signal.as_deref(), timeout).await?;
 +            crate::desktop::adapter::stop(&existing, pid, self.children.get(&pid)).await?;
@@ -226,22 +268,33 @@ index 98089f5..93f9153 100644
 +        self.paused.remove(&existing.id);
 +        if existing.is_job() {
 +            return self.register_job(existing);
-@@ -947,0 +960,4 @@ impl ProcessManager {
+@@ -695 +725,6 @@ impl ProcessManager {
+-        match self.spawn_existing(&name).await {
++        let result = if reset_restart_count {
++            self.spawn_existing(&name).await
++        } else {
++            self.spawn_automatically(&name).await
++        };
++        match result {
+@@ -947,0 +983,4 @@ impl ProcessManager {
 +        if let Some(p) = self.processes.get(&name) {
 +            self.paused.remove(&p.id);
 +        }
 +        self.activations.remove(&name);
-@@ -1081,0 +1098 @@ impl ProcessManager {
+@@ -1081,0 +1121 @@ impl ProcessManager {
 +        self.children.remove(&event.pid);
-@@ -1086 +1103 @@ impl ProcessManager {
+@@ -1086 +1126 @@ impl ProcessManager {
 -        if !exit_event_matches_process(&process, &event) {
 +        if process.pid.is_none() || !exit_event_matches_process(&process, &event) {
-@@ -1104 +1121 @@ impl ProcessManager {
+@@ -1104 +1144 @@ impl ProcessManager {
 -        if can_auto_restart(&process, &event, exited_successfully) {
 +        if !self.paused.contains(&process.id) && can_auto_restart(&process, &event, exited_successfully) {
-@@ -1127,0 +1145 @@ impl ProcessManager {
+@@ -1127,0 +1168 @@ impl ProcessManager {
 +        process.next_cron_restart = None;
-@@ -1308,24 +1326,2 @@ impl ProcessManager {
+@@ -1221 +1262 @@ impl ProcessManager {
+-        let Err(err) = self.spawn_existing(name).await else {
++        let Err(err) = self.spawn_automatically(name).await else {
+@@ -1308,21 +1349,10 @@ impl ProcessManager {
 -        let names: Vec<String> = self.processes.keys().cloned().collect();
 -        for name in names {
 -            if let Some(mut process) = self.processes.get(&name).cloned() {
@@ -263,26 +316,35 @@ index 98089f5..93f9153 100644
 -                self.pending_watch_restarts.remove(&name);
 -                self.scheduled_restarts.remove(&name);
 -                self.processes.insert(name, process);
--            }
--        }
--        self.save()
 +        self.stop_all_processes().await?;
 +        Ok(())
-@@ -1345,0 +1342,4 @@ impl ProcessManager {
++    }
++
++    async fn spawn_automatically(&mut self, name: &str) -> Result<ManagedProcess> {
++        let process = self.spawn_existing(name).await?;
++        if let Err(err) = crate::desktop::adapter::ready(&process).await {
++            self.pause_automation(name, format!("自动重启后未确认服务就绪。{err:#}"));
++            if let Err(err) = self.save() {
++                error!("failed to persist readiness error for {name}: {err}");
+@@ -1331 +1361 @@ impl ProcessManager {
+-        self.save()
++        Ok(process)
+@@ -1345,0 +1376,5 @@ impl ProcessManager {
 +        process.last_error = None;
 +        process.last_health_error = None;
++        process.last_health_check = None;
 +        process.next_cron_restart = process.cron_restart.as_deref()
 +            .and_then(|expr| calculate_next_cron_restart(expr, None).ok());
-@@ -1405,0 +1406 @@ impl ProcessManager {
+@@ -1405,0 +1441 @@ impl ProcessManager {
 +        let program = crate::desktop::adapter::before_spawn(process)?;
-@@ -1412 +1413,2 @@ impl ProcessManager {
+@@ -1412 +1448,2 @@ impl ProcessManager {
 -        let mut command = Command::new(&spawn.program);
 +        let mut command = Command::new(program);
 +        command.creation_flags(0x08000000);
-@@ -1435 +1437 @@ impl ProcessManager {
+@@ -1435 +1472 @@ impl ProcessManager {
 -            command.envs(&process.env);
 +            command.envs(process.env.iter().filter(|(key, _)| !crate::desktop::lifecycle::reserved(key)));
-@@ -1471,19 +1473,4 @@ impl ProcessManager {
+@@ -1471,19 +1508,4 @@ impl ProcessManager {
 -        // Bind the child's process tree to a kill-on-close job object so no
 -        // descendant can outlive the managed process (or the daemon itself).
 -        // Failure degrades to taskkill-only cleanup rather than aborting the
@@ -306,10 +368,10 @@ index 98089f5..93f9153 100644
 +            Ok(handle) => { self.children.insert(pid, handle); }
 +            Err(err) => warn!("无法保存进程句柄，拒绝对此实例执行停机命令 {err}"),
 +        }
-@@ -1549,2 +1535,0 @@ impl ProcessManager {
+@@ -1549,2 +1570,0 @@ impl ProcessManager {
 -        #[cfg(windows)]
 -        let survivor_grace = Duration::from_secs(process.stop_timeout_secs.max(1));
-@@ -1574,8 +1558,0 @@ impl ProcessManager {
+@@ -1574,8 +1593,0 @@ impl ProcessManager {
 -            // Sweep children that outlived the root (crash or partial
 -            // taskkill) before reporting the exit, so a restart never races
 -            // against leftovers still holding ports or files.
@@ -318,7 +380,10 @@ index 98089f5..93f9153 100644
 -                job.reap_survivors(&event.name, survivor_grace).await;
 -            }
 -
-@@ -1677,16 +1653,0 @@ impl ProcessManager {
+@@ -1636 +1648 @@ impl ProcessManager {
+-            if let Err(err) = self.spawn_existing(&name).await {
++            if let Err(err) = self.spawn_automatically(&name).await {
+@@ -1677,16 +1688,0 @@ impl ProcessManager {
 -                        p.last_health_error = Some("cron-scheduled restart".to_string());
 -
 -                        // Calculate next cron restart
@@ -335,9 +400,9 @@ index 98089f5..93f9153 100644
 -                                }
 -                            }
 -                        }
-@@ -1694 +1654,0 @@ impl ProcessManager {
+@@ -1694 +1689,0 @@ impl ProcessManager {
 -                    self.save()?;
-@@ -1697,6 +1657,2 @@ impl ProcessManager {
+@@ -1697,6 +1692,2 @@ impl ProcessManager {
 -                    error!("cron restart failed for process {}: {}", name, err);
 -                    if let Some(process) = self.processes.get_mut(&name) {
 -                        process.status = ProcessStatus::Errored;
@@ -346,9 +411,9 @@ index 98089f5..93f9153 100644
 -                    self.save()?;
 +                    error!("cron restart failed for {name}: {err:#}");
 +                    self.pause_automation(&name, format!("定时重启失败。{err:#}"));
-@@ -1704,0 +1661 @@ impl ProcessManager {
+@@ -1704,0 +1696 @@ impl ProcessManager {
 +            self.save()?;
-@@ -1768,10 +1725,10 @@ impl ProcessManager {
+@@ -1768,10 +1760,10 @@ impl ProcessManager {
 -        let now_secs = now_epoch_secs();
 -        let cron_restarts = self
 -            .processes
@@ -369,6 +434,162 @@ index 98089f5..93f9153 100644
 +            })
 +            .flatten()
 +            .filter_map(|due| now.checked_add(Duration::from_secs(due).saturating_sub(wall)));
+@@ -2070,61 +2061,0 @@ impl ProcessManager {
+-    async fn run_health_checks(&mut self) -> Result<()> {
+-        let now = now_epoch_secs();
+-        let due_names: Vec<String> = self
+-            .processes
+-            .values()
+-            .filter(|process| {
+-                process.status == ProcessStatus::Running
+-                    && process.pid.is_some()
+-                    && process.health_check.is_some()
+-                    && process
+-                        .next_health_check
+-                        .map(|next| next <= now)
+-                        .unwrap_or(true)
+-            })
+-            .map(|process| process.name.clone())
+-            .collect();
+-
+-        let mut should_save = false;
+-
+-        for name in due_names {
+-            let Some(snapshot) = self.processes.get(&name).cloned() else {
+-                continue;
+-            };
+-
+-            let Some(check) = snapshot.health_check.clone() else {
+-                continue;
+-            };
+-
+-            let outcome = execute_health_check(&snapshot, &check).await;
+-            let mut should_restart = false;
+-
+-            let health_event = {
+-                let Some(process) = self.processes.get_mut(&name) else {
+-                    continue;
+-                };
+-
+-                if process.pid != snapshot.pid {
+-                    continue;
+-                }
+-
+-                process.last_health_check = Some(now);
+-                process.next_health_check = Some(now.saturating_add(check.interval_secs.max(1)));
+-
+-                let event = match &outcome {
+-                    Ok(()) => {
+-                        process.health_status = HealthStatus::Healthy;
+-                        process.health_failures = 0;
+-                        process.last_health_error = None;
+-                        Some(BusEvent::health_healthy(EventProcessInfo::from(
+-                            process as &ManagedProcess,
+-                        )))
+-                    }
+-                    Err(err) => {
+-                        process.health_status = HealthStatus::Unhealthy;
+-                        process.health_failures = process.health_failures.saturating_add(1);
+-                        process.last_health_error = Some(err.to_string());
+-                        let ev = BusEvent::health_unhealthy(
+-                            EventProcessInfo::from(process as &ManagedProcess),
+-                            err.to_string(),
+-                            process.health_failures,
+-                        );
+@@ -2132,63 +2062,0 @@ impl ProcessManager {
+-                        if process.health_failures >= check.max_failures.max(1) {
+-                            should_restart = true;
+-                            process.health_failures = 0;
+-                        }
+-                        Some(ev)
+-                    }
+-                };
+-                should_save = true;
+-                event
+-            };
+-
+-            if let Some(event) = health_event {
+-                self.emit(event);
+-            }
+-
+-            if should_restart {
+-                if snapshot.restart_count >= snapshot.max_restarts {
+-                    warn!(
+-                        "health checks failed for process {} and max_restarts reached; stopping process",
+-                        name
+-                    );
+-                    if let Some(pid) = snapshot.pid {
+-                        let timeout = Duration::from_secs(snapshot.stop_timeout_secs.max(1));
+-                        let _ = terminate_pid(pid, snapshot.stop_signal.as_deref(), timeout).await;
+-                    }
+-                    if let Some(process) = self.processes.get_mut(&name) {
+-                        process.pid = None;
+-                        cleanup_process_cgroup(process);
+-                        process.desired_state = DesiredState::Stopped;
+-                        process.status = ProcessStatus::Errored;
+-                        process.cpu_percent = 0.0;
+-                        process.memory_bytes = 0;
+-                        process.last_health_error =
+-                            Some("health checks failed and max_restarts reached".to_string());
+-                    }
+-                    should_save = true;
+-                    continue;
+-                }
+-
+-                warn!(
+-                    "health checks failed for process {} repeatedly; restarting process",
+-                    name
+-                );
+-                if let Err(err) = self.restart_process_internal(&name, false).await {
+-                    error!("health-check restart failed for process {}: {}", name, err);
+-                    if let Some(process) = self.processes.get_mut(&name) {
+-                        process.status = ProcessStatus::Errored;
+-                        process.last_health_error =
+-                            Some(format!("health restart failed after max failures: {err}"));
+-                    }
+-                    should_save = true;
+-                } else if let Some(process) = self.processes.get_mut(&name) {
+-                    process.restart_count = snapshot.restart_count.saturating_add(1);
+-                }
+-            }
+-        }
+-
+-        if should_save {
+-            self.save()?;
+-        }
+-
+-        Ok(())
+-    }
+diff --git a/src/process_manager/health.rs b/src/process_manager/health.rs
+index 8029946..6b0ee41 100644
+--- a/src/process_manager/health.rs
++++ b/src/process_manager/health.rs
+@@ -16 +16,8 @@ pub(super) async fn execute_health_check(
+-    let mut child = Command::new(command)
++    let program = crate::desktop::adapter::program_path(&command).context("健康检查程序不可用")?;
++    let mut child = Command::new(program);
++    child.creation_flags(0x08000000).kill_on_drop(true);
++    child.env_remove("OXMGR_SERVICE_PORT");
++    if let Some(port) = crate::desktop::lifecycle::port(&process.env)? {
++        child.env("OXMGR_SERVICE_PORT", port.to_string());
++    }
++    let mut child = child
+@@ -22 +29,2 @@ pub(super) async fn execute_health_check(
+-        .envs(&process.env)
++        .envs(process.env.iter().filter(|(k, _)| !crate::desktop::lifecycle::reserved(k)))
++        .env("OXMGR_SERVICE_PID", process.pid.context("服务未运行")?.to_string())
+@@ -24 +32 @@ pub(super) async fn execute_health_check(
+-        .context("failed to spawn health-check command")?;
++        .context("健康检查命令启动失败")?;
+@@ -28 +36 @@ pub(super) async fn execute_health_check(
+-            let status = wait_result.context("health-check wait failed")?;
++            let status = wait_result.context("等待健康检查失败")?;
+@@ -32 +40 @@ pub(super) async fn execute_health_check(
+-                anyhow::bail!("health command exited with {:?}", status.code())
++                anyhow::bail!("健康检查返回 {:?}", status.code())
+@@ -37 +45 @@ pub(super) async fn execute_health_check(
+-            anyhow::bail!("health command timed out after {}s", check.timeout_secs)
++            anyhow::bail!("健康检查超时（{} 秒）", check.timeout_secs)
 diff --git a/src/process_manager/runtime.rs b/src/process_manager/runtime.rs
 index a7c1394..f175fbf 100644
 --- a/src/process_manager/runtime.rs
@@ -447,3 +668,10 @@ index a7c1394..f175fbf 100644
 -    Ok(())
 +pub(super) async fn terminate_pid(pid: u32, _: Option<&str>, _: Duration) -> Result<()> {
 +    anyhow::bail!("禁止直接终止 PID {pid}，请使用受管实例的停止命令")
+diff --git a/src/process_manager/scheduled.rs b/src/process_manager/scheduled.rs
+index a6e5432..0b13cc0 100644
+--- a/src/process_manager/scheduled.rs
++++ b/src/process_manager/scheduled.rs
+@@ -188 +188 @@ impl ProcessManager {
+-fn record_run(
++pub(super) fn record_run(

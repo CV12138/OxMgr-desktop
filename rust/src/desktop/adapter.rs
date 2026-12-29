@@ -23,7 +23,7 @@ fn check_program(program: &str) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn program_path(program: &str) -> Result<PathBuf> {
+pub(crate) fn program_path(program: &str) -> Result<PathBuf> {
     let mut path = PathBuf::from(program);
     if path.extension().is_none() {
         path.set_extension("exe");
@@ -52,7 +52,6 @@ pub fn preflight(spec: &StartProcessSpec, current: Option<u32>) -> Result<()> {
         !spec.cluster_mode
             && !spec.watch
             && !spec.wait_ready
-            && spec.health_check.is_none()
             && spec.resource_limits.is_none()
             && spec.start_delay_secs == 0,
         "暂不支持集群、文件监控、等待就绪、延时启动和资源限制"
@@ -61,6 +60,10 @@ pub fn preflight(spec: &StartProcessSpec, current: Option<u32>) -> Result<()> {
     program_path(exe)?;
     let cwd = spec.cwd.as_deref().unwrap_or(Path::new("."));
     ensure!(cwd.is_dir(), "工作目录不存在");
+    if let Some(check) = &spec.health_check {
+        let tokens = shell_words::split(&check.command).context("健康检查命令格式错误")?;
+        program_path(tokens.first().context("缺少健康检查程序")?).context("找不到健康检查程序")?;
+    }
     if let Some(line) = spec.env.get(lifecycle::STOP) {
         lifecycle::helper(line)?;
     }
@@ -85,6 +88,9 @@ pub fn before_spawn(p: &ManagedProcess) -> Result<PathBuf> {
 }
 
 pub async fn ready(p: &ManagedProcess) -> Result<()> {
+    if p.is_job() {
+        return Ok(());
+    }
     if let Some(port) = lifecycle::port(&p.env)? {
         return lifecycle::ready(p.pid.context("服务未启动")?, port).await;
     }

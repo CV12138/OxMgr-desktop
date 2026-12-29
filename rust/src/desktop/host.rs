@@ -356,6 +356,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ownership_survives_timers_but_not_other_launches() -> Result<()> {
+        let mut session = Session::default();
+        let run = |pid: u32, token: &str| json!({"name":"demo","id":7,"pid":pid,"started":1,"activation":token});
+        session.track(&json!({"current":run(1, "first")}))?;
+        assert!(session.owns(&serde_json::from_value(run(2, "first"))?));
+        assert!(!session.owns(&serde_json::from_value(run(3, "second"))?));
+        Ok(())
+    }
+
+    #[test]
     fn session_tracks_only_its_own_runs() -> Result<()> {
         let mut session = Session::default();
         let run = |pid: u32| json!({"name":"test","pid":pid,"started":1,"id":1});

@@ -9,12 +9,19 @@ use std::{
 };
 
 fn record(text: &str) {
-    let mut file = fs::OpenOptions::new().create(true).append(true).open("events.txt").unwrap();
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("events.txt")
+        .unwrap();
     writeln!(file, "{text}").unwrap();
 }
 
 fn option(name: &str) -> String {
-    fs::read_to_string(name).unwrap_or_default().trim().to_owned()
+    fs::read_to_string(name)
+        .unwrap_or_default()
+        .trim()
+        .to_owned()
 }
 
 fn main() {
@@ -52,18 +59,32 @@ fn main() {
             println!("job {pid}");
             delay(args.next().unwrap().parse().unwrap());
             record(&format!("end {pid}"));
-            if option("job.mode") == "error" { process::exit(6); }
+            if option("job.mode") == "error" {
+                process::exit(6);
+            }
         }
         _ => {
             assert!(env::var_os("OXMGR_DESKTOP_INTERNAL_STOP_V1").is_none());
-            let mut listener = args.next().map(|port| TcpListener::bind(format!("127.0.0.1:{port}")).unwrap());
+            let mut listener = args
+                .next()
+                .map(|port| TcpListener::bind(format!("127.0.0.1:{port}")).unwrap());
             let end = Instant::now() + Duration::from_secs(180);
             record(&format!("start {pid}"));
-            println!("unique-stdout 127.0.0.1 {}", env::var("GREETING").unwrap_or_default());
+            println!(
+                "unique-stdout 127.0.0.1 {}",
+                env::var("GREETING").unwrap_or_default()
+            );
             eprintln!("unique-stderr");
             while Instant::now() < end {
-                if Path::new(&format!("{pid}.stop")).exists() { break; }
-                if Path::new(&format!("{pid}.release")).exists() { listener.take(); }
+                if Path::new(&format!("{pid}.fail")).exists() {
+                    process::exit(5);
+                }
+                if Path::new(&format!("{pid}.stop")).exists() {
+                    break;
+                }
+                if Path::new(&format!("{pid}.release")).exists() {
+                    listener.take();
+                }
                 delay(40);
             }
             delay(300);

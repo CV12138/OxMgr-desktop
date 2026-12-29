@@ -237,6 +237,12 @@ function Details({ process }: { process: ManagedProcess }) {
     ["工作目录", process.cwd || "-"],
     ["目标状态", statusLabel(process.desired_state)],
     ["健康检查", { healthy: "正常", unhealthy: "异常", unknown: "未检测" }[process.health_status] + (process.last_health_error ? ` · ${process.last_health_error}` : "")],
+    ...(process.health_check ? [
+      ["最近检测（本地）", process.last_health_check ? clockTime(process.last_health_check) : "-"],
+      ["连续失败", String(process.health_failures ?? 0) + " / " + process.health_check.max_failures],
+      ["检查间隔 / 超时", process.health_check.interval_secs + " 秒 / " + process.health_check.timeout_secs + " 秒"],
+      ["已重启 / 上限", process.restart_count + " / " + process.max_restarts],
+    ] as [string, string][] : []),
     ["上次退出码", process.last_exit_code === null ? "-" : String(process.last_exit_code)],
     ["启动时间", process.last_started_at ? clockTime(process.last_started_at) : "-"],
     ["停止时间", process.last_stopped_at ? clockTime(process.last_stopped_at) : "-"],

@@ -45,6 +45,11 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
   const [port, setPort] = useState(initial?.desktop_port?.toString() ?? "");
   const [schedule, setSchedule] = useState(initial?.schedule ?? "");
   const [cron, setCron] = useState(initial?.cron_restart ?? "");
+  const [health, setHealth] = useState(initial?.health_cmd ?? "");
+  const [interval, setIntervalSeconds] = useState(initial?.health_interval_secs?.toString() ?? "");
+  const [timeout, setTimeoutSeconds] = useState(initial?.health_timeout_secs?.toString() ?? "");
+  const [failures, setFailures] = useState(initial?.health_max_failures?.toString() ?? "");
+  const [limit, setLimit] = useState(initial?.max_restarts?.toString() ?? "");
   const [policy, setPolicy] = useState<ServiceConfig["restart_policy"]>(initial?.restart_policy ?? "never");
   const [env, setEnv] = useState(() => envText(initial?.env ?? {}));
   const [error, setError] = useState("");
@@ -102,6 +107,7 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
     setError("");
     try {
       if (desktop.management && schedule.trim() && cron.trim()) throw new Error("定时任务和定时重启只能填写一项。");
+      if (desktop.management && schedule.trim() && health.trim()) throw new Error("定时任务按退出码记录结果，不能配置持续健康检查。");
       const config = await desktop.save(revision, copying ? "" : initial?.name ?? "", {
         name: name.trim(), program: program.trim(), cwd: cwd.trim(), args: args.trim(),
         ...(desktop.management ? {
@@ -112,6 +118,11 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
           desktop_port: port === "" ? null : Number(port),
           schedule: schedule.trim() || null,
           cron_restart: cron.trim() || null,
+          health_cmd: health.trim() || null,
+          health_interval_secs: health.trim() && interval ? Number(interval) : null,
+          health_timeout_secs: health.trim() && timeout ? Number(timeout) : null,
+          health_max_failures: health.trim() && failures ? Number(failures) : null,
+          max_restarts: limit ? Number(limit) : null,
         } : {}),
         restart_policy: policy, env: multiline && initial ? initial.env : parseEnv(env),
       });
@@ -190,7 +201,7 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
                 <label htmlFor="port">本机 TCP 端口</label>
                 <input id="port" type="number" min="1" max="65535" step="1" value={port}
                   onChange={(e) => setPort(e.target.value)} placeholder="可选，例 6333" />
-                <span className="hint">仅检查端口占用和启动就绪，不修改服务端口。</span>
+                <span className="hint">请填写由主进程直接监听的端口。启动检查占用，常驻服务检查就绪，停机前核对归属。</span>
               </div>
               <div className="field">
                 <label htmlFor="stop-timeout">停止等待时间（秒）</label>
@@ -206,7 +217,8 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
               <span className="hint">{stopCommand.trim() ? "请核对目标实例。命令接收 OXMGR_SERVICE_PID 和已核验的 OXMGR_SERVICE_PORT。不要写入密码。" : "留空后管理器无法停止运行中的程序，需要使用服务自身的工具正常停机。"}</span>
             </div>
           </>}
-          {desktop.management && <>
+          {desktop.management && <details className="automation" open={!!(initial?.schedule || initial?.cron_restart || initial?.health_cmd)}>
+            <summary>定时任务、重启与持续健康检测</summary>
             <div className="edit-pair">
               <div className="field">
                 <label htmlFor="schedule">定时任务（UTC）</label>
@@ -222,7 +234,36 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
               </div>
             </div>
             <span className="hint">Cron 支持五段（分 时 日 月 周）或六段（秒在首位）。采用 UTC 时间，管理器退出后需重新启用。</span>
-          </>}
+            <div className="field">
+              <label htmlFor="health-command">持续健康检查命令</label>
+              <input id="health-command" value={health} onChange={e => setHealth(e.target.value)}
+                placeholder="例如 ./tools/check.exe --local" />
+              <span className="hint">仅用于常驻服务。命令返回 0 表示健康，非零或超时计为失败。留空关闭检查。</span>
+            </div>
+            <div className="health-fields">
+              <div className="field">
+                <label htmlFor="health-interval">间隔（秒）</label>
+                <input id="health-interval" type="number" min="1" max="4294967295" step="1" placeholder="30" disabled={!health.trim()}
+                  value={interval} onChange={e => setIntervalSeconds(e.target.value)} />
+              </div>
+              <div className="field">
+                <label htmlFor="health-timeout">超时（秒）</label>
+                <input id="health-timeout" type="number" min="1" max="4294967295" step="1" placeholder="5" disabled={!health.trim()}
+                  value={timeout} onChange={e => setTimeoutSeconds(e.target.value)} />
+              </div>
+              <div className="field">
+                <label htmlFor="health-failures">连续失败次数</label>
+                <input id="health-failures" type="number" min="1" max="4294967295" step="1" placeholder="3" disabled={!health.trim()}
+                  value={failures} onChange={e => setFailures(e.target.value)} />
+              </div>
+              <div className="field">
+                <label htmlFor="max-restarts">重启上限</label>
+                <input id="max-restarts" type="number" min="0" max="4294967295" step="1" placeholder="10"
+                  value={limit} onChange={e => setLimit(e.target.value)} />
+              </div>
+            </div>
+            <span className="hint">达到连续失败次数会尝试重启，与退出策略无关。达到重启上限后将尝试停机。停机失败会暂停自动重启，需手动处理。</span>
+          </details>}
           <div className="field">
             <div className="edit-head">
               <label htmlFor="env">环境变量</label>

@@ -35,7 +35,7 @@ pub fn prepare() -> Result<AppConfig> {
         .to_owned();
     ensure!(
         !root.join("oxmgr.exe").exists() && !root.join("OxMgrDesktop.dll").exists(),
-        "请将 候选版放在独立目录，避免覆盖旧版"
+        "请将候选版放在独立目录，避免覆盖旧版"
     );
     #[cfg(feature = "verification")]
     ensure!(

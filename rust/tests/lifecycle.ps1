@@ -229,6 +229,20 @@ function Test-Recovery {
     $data = $script:redisSettings
     $saved = Invoke-Bridge 'load'
     Invoke-Bridge 'save' @{original='';revision=$saved.revision;app=$data.App} | Out-Null
+    $future = [DateTime]::UtcNow.AddHours(1)
+    $plan = @{
+        name='after-crash'
+        program='./probe.exe'
+        cwd=$run.FullName
+        args='job 100'
+        schedule=$future.ToString('mm HH') + ' * * *'
+        env=@{}
+        restart_policy='never'
+    }
+    $cfg = Invoke-Bridge 'load'
+    Invoke-Bridge 'save' @{original='';revision=$cfg.revision;app=$plan} | Out-Null
+    Invoke-Client @('start',$plan.name) | Out-Null
+    Assert-True ((Get-Record $plan.name).next_run_at -gt 0) 'Missing armed job'
     $started = Invoke-Client @('start','isolated-redis') | ConvertFrom-Json
     $proc = Get-Process -Id $started.current.pid
     $null = $proc.Handle
@@ -272,6 +286,11 @@ function Test-Recovery {
     Assert-True ((Get-TestDaemon).Id -eq $daemon.Id) 'Recovery daemon missing'
     $live = Invoke-Bridge 'inspect'
     Assert-True ($live.Count -eq 0 -and (Get-FileHash "$state.before-recovery").Hash -eq $before) 'Unwanted automatic launch or missing recovery backup'
+    $cold = Get-Record $plan.name
+    Assert-True ($cold.status -eq 'stopped' -and !$cold.next_run_at) 'Scheduled job rearmed on cold start'
+    Invoke-Client @('start',$plan.name) | Out-Null
+    Assert-True ((Get-Record $plan.name).next_run_at -gt 0) 'Manual job reactivation failed'
+    Invoke-Client @('stop',$plan.name) | Out-Null
     $restored = Invoke-Client @('start','isolated-redis') | ConvertFrom-Json
     Assert-True ((Get-NetTCPConnection -LocalPort $data.Port -State Listen).OwningProcess -eq $restored.current.pid) 'Wrong restored process'
     $client = [Net.Sockets.TcpClient]::new('127.0.0.1',$data.Port)
@@ -304,7 +323,7 @@ function Test-ExitScope {
             name=$name
             program='./probe.exe'
             args='serve'
-        desktop_stop_command='./probe.exe stop'
+            desktop_stop_command='./probe.exe stop'
             cwd=$run.FullName
             env=@{}
             restart_policy='never'
@@ -346,7 +365,7 @@ function Test-Batch {
             name=$name
             program=if ($name -eq 'bad-path') {'missing-test.exe'} else {'./probe.exe'}
             args='serve'
-        desktop_stop_command='./probe.exe stop'
+            desktop_stop_command='./probe.exe stop'
             cwd='中文 目录'
             env=@{}
             restart_policy='never'

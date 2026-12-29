@@ -91,6 +91,14 @@
       input("#program", "./probe.exe");
       input("#args", "serve");
       input("#stop-command", "./probe.exe stop");
+      el(".automation summary").click();
+      input("#cron-restart", "0 0 1 1 *");
+      input("#health-command", "./probe.exe check");
+      await pause(90);
+      input("#health-interval", "1");
+      input("#health-timeout", "3");
+      input("#health-failures", "2");
+      input("#max-restarts", "3");
       input("#namespace", "存储");
       input("#start-order", "20");
       input("#cwd", ".");
@@ -103,6 +111,8 @@
       await wait("仅保存", () => probe()?.textContent.includes("已停止"));
       await click("编辑", probe);
       if (el("#stop-timeout").value !== "2") throw new Error("停止等待时间未保存");
+      if (el("#health-command").value !== "./probe.exe check" || el("#health-interval").value !== "1"
+        || el("#cron-restart").value !== "0 0 1 1 *" || el("#max-restarts").value !== "3") throw new Error("自动化配置未保存");
       await click("复制配置");
       input("#port", "39337");
       input("#stop-command", "./tools/stop.exe --local");
@@ -126,6 +136,7 @@
       await wait("删除", () => !row("copy-renamed"));
       await click("启动", probe);
       await wait("运行", () => probe()?.textContent.includes("运行中"));
+      await wait("周期检测成功", () => probe()?.querySelector(".health.healthy"));
       await click("编辑", probe);
       input("#env", "GREETING=修改后");
       input("#stop-timeout", "1");
@@ -155,7 +166,8 @@
       input("#name", "ui-job");
       input("#program", "./probe.exe");
       input("#args", "job 120");
-      input("#schedule", "*/3 * * * * *");
+      el(".automation summary").click();
+      input("#schedule", "*/5 * * * * *");
       await click("保存配置");
       const job = () => row("ui-job");
       await click("启用计划", job);
@@ -169,7 +181,7 @@
       await click("暂停计划", () => el('[role="alertdialog"]'));
       await wait("暂停", () => job()?.querySelector(".pill")?.textContent.includes("暂停"));
       await click("编辑", job);
-      if (el("#schedule").value !== "*/3 * * * * *") throw new Error("任务计划未保留");
+      if (el("#schedule").value !== "*/5 * * * * *") throw new Error("任务计划未保留");
       await click("删除");
       await click("确认删除");
       await wait("删除任务", () => !job() && !el(".service-editor"));

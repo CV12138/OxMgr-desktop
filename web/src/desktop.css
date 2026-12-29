@@ -67,6 +67,11 @@ table.procs { min-width: 700px; }
 .edit-body .field { min-width: 0; }
 .edit-body .field label { font-size: 13px; }
 .edit-body .hint { font: 12px/1.5 var(--sans); }
+.automation { border: 1px solid var(--line-strong); border-radius: 8px; padding: 12px; }
+.automation summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text); }
+.automation > :not(summary) { margin-top: 12px; }
+.automation > .hint { display: block; color: var(--text-muted); }
+.health-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; }
 .edit-body input, .edit-body select, .edit-body textarea {
   border-radius: 6px; color: var(--text-strong); background: var(--bg-raised);
   font: 13px/1.55 var(--mono); border: 1px solid var(--line-strong); padding: 8px 11px;

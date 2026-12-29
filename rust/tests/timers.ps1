@@ -91,6 +91,144 @@ function Test-Schedule {
         $record.status -eq 'scheduled' -and $record.job_runs.Count -gt $paused.job_runs.Count
     }
     Invoke-Client @('stop','periodic') | Out-Null
+    $app.args = 'serve'
+    $app.desktop_stop_command = './probe.exe stop'
+    $cfg = Invoke-Bridge 'save' @{original='periodic';revision=$cfg.revision;app=$app}
+    Invoke-Client @('start','periodic') | Out-Null
+    Wait-Condition 'job waiting for explicit stop' { (Get-Record 'periodic').pid }
+    $running = Get-Record 'periodic'
+    Invoke-Client @('stop','periodic') | Out-Null
+    $ended = Get-Record 'periodic'
+    Assert-True ($ended.status -eq 'stopped' -and !$ended.pid -and $ended.job_runs[-1].success -and $ended.job_runs[-1].exit_code -eq 0) 'Stopped run missing from job history'
+    Assert-True ((Get-Content "$dir\events.txt") -contains "exit $($running.pid)") 'Job bypassed stop command'
     Invoke-Bridge 'remove' @{name='periodic';revision=$cfg.revision} | Out-Null
     Write-Output 'PASS recurring UTC job, no overlap, nonzero exit, history retained, pause and resume'
+}
+
+function Test-Health {
+    $dir = New-Item -ItemType Directory "$run\health"
+    $app = @{
+        name='watch'
+        program='./probe.exe'
+        args='serve'
+        cwd='health'
+        env=@{}
+        restart_policy='never'
+        desktop_stop_command='./probe.exe stop'
+        stop_timeout_secs=3
+        health_cmd='./probe.exe check private-marker'
+        health_interval_secs=1
+        health_timeout_secs=2
+        health_max_failures=2
+        max_restarts=1
+    }
+    $cfg = Invoke-Bridge 'load'
+    $app.schedule = '* * * * *'
+    Invoke-Bridge 'save' @{original='';revision=$cfg.revision;app=$app} -Fail | Out-Null
+    $app.Remove('schedule')
+    $cfg = Invoke-Bridge 'save' @{original='';revision=$cfg.revision;app=$app}
+    $first = (Invoke-Client @('start','watch') | ConvertFrom-Json).current.pid
+    try {
+        Wait-Condition 'initial healthy' { (Get-Record 'watch').health_status -eq 'healthy' }
+        $stamp = (Get-Record 'watch').last_health_check
+        Wait-Condition 'repeated health' { (Get-Record 'watch').last_health_check -gt $stamp }
+        $public = (Invoke-WebRequest "http://127.0.0.1:$panelPort/api/processes").Content
+        Assert-True (!$public.Contains('private-marker')) 'Health command leaked to HTTP'
+        Set-Content "$dir\health.mode" 'timeout'
+        Wait-Condition 'probe timeout' { (Get-Record 'watch').last_health_error -like '*超时*' }
+        Set-Content "$dir\health.mode" 'ok'
+        Wait-Condition 'recovered health' { (Get-Record 'watch').health_status -eq 'healthy' }
+        $ok = Get-Record 'watch'
+        Assert-True ($ok.pid -eq $first -and !$ok.health_failures) 'Failed to reset failures'
+        Set-Content "$dir\health.mode" 'error'
+        Wait-Condition 'unhealthy' { (Get-Record 'watch').health_failures -eq 1 }
+        Assert-True ((Get-Record 'watch').pid -eq $first) 'Restart before threshold'
+        Wait-Condition 'restart after failures' { (Get-Record 'watch').restart_count -eq 1 }
+        Set-Content "$dir\health.mode" 'ok'
+        Wait-Condition 'new PID healthy' { (Get-Record 'watch').health_status -eq 'healthy' }
+        $second = (Get-Record 'watch').pid
+        Assert-True ($second -and $second -ne $first) 'No replacement'
+        $events = @(Get-Content "$dir\events.txt")
+        Assert-True ($events.Contains("stop $first") -and $events.IndexOf("exit $first") -gt 0 -and $events.IndexOf("exit $first") -lt $events.IndexOf("start $second")) 'Health restart bypassed helper'
+        Set-Content "$dir\health.mode" 'error'
+        Wait-Condition 'budget stop' { (Get-Record 'watch').status -eq 'errored' }
+        $final = Get-Record 'watch'
+        Assert-True ($final.last_stopped_at -and $final.last_exit_code -eq 0 -and !$final.next_health_check) 'Missing actual exit metadata'
+    Assert-True (!$final.pid -and $final.last_error.Contains('重启上限') -and (Get-Content "$dir\events.txt") -contains "exit $second") 'Budget did not stop service normally'
+        foreach ($limit in 0,2) {
+            $app.max_restarts = $limit
+            $app.restart_policy = 'always'
+            $app.health_max_failures = 1
+            $cfg = Invoke-Bridge 'save' @{original='watch';revision=$cfg.revision;app=$app}
+            Set-Content "$dir\stop.mode" 'error'
+            $old = (Invoke-Client @('start','watch') | ConvertFrom-Json).current.pid
+            Wait-Condition 'pause on failed stop' { (Get-Record 'watch').last_error -like '*暂停自动重启*' }
+            Set-Content "$dir\stop.mode" 'ok'
+            Start-Sleep -Seconds 3
+            $paused = Get-Record 'watch'
+            Assert-True ($paused.pid -eq $old -and $paused.status -eq 'running' -and $paused.health_failures -ge 2) 'Auto retry or lost monitoring'
+            Assert-True (@(Get-Content "$dir\events.txt" | Where-Object { $_ -eq "stop $old" }).Count -eq 1) 'Repeated stop after failure'
+            Invoke-Client @('stop','watch') | Out-Null
+        }
+        Set-Content "$dir\health.mode" 'timeout'
+        $app.health_timeout_secs = 8
+        $cfg = Invoke-Bridge 'save' @{original='watch';revision=$cfg.revision;app=$app}
+        $old = (Invoke-Client @('start','watch') | ConvertFrom-Json).current.pid
+        Wait-Condition 'slow check started' { (Get-Content "$dir\events.txt") -contains "check $old" }
+        $elapsed = Measure-Command { Invoke-Client @('stop','watch') | Out-Null }
+        Assert-True ($elapsed.TotalSeconds -lt 6) 'Slow health check blocked stop'
+        Set-Content "$dir\health.mode" 'ok'
+        $new = (Invoke-Client @('start','watch') | ConvertFrom-Json).current.pid
+        Start-Sleep -Seconds 9
+        $current = Get-Record 'watch'
+        Assert-True ($current.pid -eq $new -and $current.health_status -eq 'healthy') 'Stale health check affected new instance'
+        Invoke-Client @('stop','watch') | Out-Null
+    } finally {
+        Set-Content "$dir\health.mode" 'ok'
+        Set-Content "$dir\stop.mode" 'ok'
+    }
+    Invoke-Bridge 'remove' @{name='watch';revision=$cfg.revision} | Out-Null
+    Write-Output 'PASS periodic health, timeout recovery, threshold, safe restart, budget stop, failure pause, slow and stale checks'
+}
+
+function Test-ExitPolicies {
+    $dir = New-Item -ItemType Directory "$run\policies"
+    $app = @{
+        name='policy'
+        program='./probe.exe'
+        args='serve'
+        cwd='policies'
+        env=@{}
+        desktop_stop_command='./probe.exe stop'
+        stop_timeout_secs=3
+        max_restarts=2
+    }
+    $cfg = Invoke-Bridge 'load'
+    foreach ($policy in 'never','on_failure','always') {
+        $app.restart_policy = $policy
+        $cfg = Invoke-Bridge 'save' @{original='';revision=$cfg.revision;app=$app}
+        $old = (Invoke-Client @('start','policy') | ConvertFrom-Json).current.pid
+        $signal = if ($policy -eq 'always') {'stop'} else {'fail'}
+        Set-Content "$dir\$old.$signal" 'end'
+        if ($policy -eq 'never') {
+            Wait-Condition 'no automatic recovery' { (Get-Record 'policy').status -eq 'crashed' }
+            Assert-True (!(Get-Record 'policy').pid) 'Unexpected restart'
+        } else {
+            Wait-Condition 'restart on exit' {
+                $state = Get-Record 'policy'
+                $state.pid -and $state.pid -ne $old
+            }
+            if ($policy -eq 'on_failure') {
+                $new = (Get-Record 'policy').pid
+                Set-Content "$dir\$new.stop" 'end'
+                Wait-Condition 'normal exit stays stopped' { (Get-Record 'policy').status -eq 'stopped' }
+            } else {
+                Invoke-Client @('stop','policy') | Out-Null
+                Start-Sleep -Milliseconds 600
+                Assert-True (!(Get-Record 'policy').pid) 'Explicit stop overruled by always'
+            }
+        }
+        $cfg = Invoke-Bridge 'remove' @{name='policy';revision=$cfg.revision}
+    }
+    Write-Output 'PASS never, on_failure, always and manual stop precedence'
 }

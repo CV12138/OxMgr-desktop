@@ -98,7 +98,7 @@ function Row({
   const lastRun = process.job_runs?.at(-1);
   const failed = ISSUE_STATUSES.includes(process.status) || (job && lastRun !== undefined && !lastRun.success);
   const error = failed ? process.last_error ?? process.last_health_error : running ? process.last_error : null;
-  const cpuWidth = Math.min(100, Math.max(running ? 3 : 0, process.cpu_percent * 4));
+  const cpuWidth = Math.min(100, Math.max(process.pid ? 3 : 0, process.cpu_percent * 4));
   const stop = (event: MouseEvent<HTMLTableCellElement>) => event.stopPropagation();
 
   return (

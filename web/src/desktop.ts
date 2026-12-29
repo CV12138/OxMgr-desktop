@@ -9,6 +9,11 @@ export interface ServiceConfig {
   desktop_port?: number | null;
   schedule?: string | null;
   cron_restart?: string | null;
+  health_cmd?: string | null;
+  health_interval_secs?: number | null;
+  health_timeout_secs?: number | null;
+  health_max_failures?: number | null;
+  max_restarts?: number | null;
   name: string;
   program: string;
   args: string;

@@ -42,6 +42,16 @@ pub struct App {
     #[serde(default)]
     cron_restart: Option<String>,
     #[serde(default)]
+    health_cmd: Option<String>,
+    #[serde(default)]
+    health_interval_secs: Option<u64>,
+    #[serde(default)]
+    health_timeout_secs: Option<u64>,
+    #[serde(default)]
+    health_max_failures: Option<u32>,
+    #[serde(default)]
+    max_restarts: Option<u32>,
+    #[serde(default)]
     pending: bool,
 }
 
@@ -232,7 +242,51 @@ impl Config {
                     );
                     spec.env.insert(lifecycle::STOP.to_owned(), line);
                 }
+                let health_cmd = spec.health_check.as_ref().map(|h| h.command.clone());
+                if let Some(check) = &mut spec.health_check {
+                    ensure!(
+                        spec.schedule.is_none(),
+                        "定时任务按退出码记录结果，不能配置持续健康检查"
+                    );
+                    ensure!(
+                        !check.command.contains(['\0', '\n', '\r']),
+                        "健康检查命令只能填写一行"
+                    );
+                    for key in [
+                        "health_interval_secs",
+                        "health_timeout_secs",
+                        "health_max_failures",
+                    ] {
+                        if let Some(v) = row
+                            .get(key)
+                            .or_else(|| doc.get("defaults").and_then(|t| t.get(key)))
+                        {
+                            ensure!(
+                                v.as_integer()
+                                    .is_some_and(|n| (1..=i64::from(u32::MAX)).contains(&n)),
+                                "{key} 需为 1 到 4294967295 的整数"
+                            );
+                        }
+                    }
+                    if check.command.contains(DESKTOP_DIR) {
+                        let tokens =
+                            shell_words::split(&check.command).context("无效健康检查命令")?;
+                        let base = path
+                            .parent()
+                            .and_then(Path::to_str)
+                            .context("无法定位程序目录")?
+                            .replace('\\', "/");
+                        check.command =
+                            shell_words::join(tokens.iter().map(|v| v.replace(DESKTOP_DIR, &base)));
+                    }
+                }
+                let health = spec.health_check.as_ref();
                 apps.push(App {
+                    health_cmd,
+                    health_interval_secs: health.map(|h| h.interval_secs),
+                    health_timeout_secs: health.map(|h| h.timeout_secs),
+                    health_max_failures: health.map(|h| h.max_failures),
+                    max_restarts: Some(spec.max_restarts),
                     name,
                     desktop_stop_command,
                     desktop_port,
@@ -344,6 +398,42 @@ impl Config {
             }
             for (key, prior, next) in [
                 (
+                    "health_interval_secs",
+                    prev.and_then(|p| p.health_interval_secs),
+                    a.health_interval_secs,
+                ),
+                (
+                    "health_timeout_secs",
+                    prev.and_then(|p| p.health_timeout_secs),
+                    a.health_timeout_secs,
+                ),
+                (
+                    "health_max_failures",
+                    prev.and_then(|p| p.health_max_failures).map(u64::from),
+                    a.health_max_failures.map(u64::from),
+                ),
+                (
+                    "max_restarts",
+                    prev.and_then(|p| p.max_restarts).map(u64::from),
+                    a.max_restarts.map(u64::from),
+                ),
+            ] {
+                if prior == next {
+                    continue;
+                }
+                if let Some(number) = next {
+                    row[key] = value(i64::try_from(number).context("数值过大")?);
+                } else {
+                    row.remove(key);
+                }
+            }
+            for (key, prior, next) in [
+                (
+                    "health_cmd",
+                    prev.and_then(|p| p.health_cmd.as_deref()),
+                    a.health_cmd.as_deref(),
+                ),
+                (
                     "schedule",
                     prev.and_then(|p| p.schedule.as_deref()),
                     a.schedule.as_deref(),
@@ -429,15 +519,17 @@ impl Config {
             raw = raw.replace("\r\n", "\n").replace('\n', "\r\n");
         }
         let updated = Self::parse(path, raw)?;
-        if let Some(a) = app {
+        if let Some(a) = app.filter(|_| index.is_some()) {
             let saved = updated
                 .apps
                 .iter()
                 .find(|v| v.name == a.name)
                 .context("服务未保存")?;
             ensure!(
-                saved.schedule == a.schedule && saved.cron_restart == a.cron_restart,
-                "计划继承自 [defaults]，请在 oxfile.toml 中调整默认值"
+                saved.schedule == a.schedule
+                    && saved.cron_restart == a.cron_restart
+                    && saved.health_cmd == a.health_cmd,
+                "计划或健康命令继承自 [defaults]，请在 oxfile.toml 中调整默认值"
             );
         }
         ensure!(
@@ -473,6 +565,11 @@ mod tests {
             desktop_port: None,
             schedule: None,
             cron_restart: None,
+            health_cmd: None,
+            health_interval_secs: None,
+            health_timeout_secs: None,
+            health_max_failures: None,
+            max_restarts: None,
             pending: false,
         }
     }
@@ -563,6 +660,46 @@ mod tests {
         app.env.insert(lifecycle::STOP.to_lowercase(), "x".into());
         assert!(Config::read(&path)?.edit(&path, "", Some(&app)).is_err());
         assert_eq!(fs::read_to_string(path)?, raw);
+        Ok(())
+    }
+
+    #[test]
+    fn inherited_automation_requires_explicit_removal_from_defaults() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join(FILE);
+        fs::write(
+            &path,
+            "version=1\n[defaults]\nhealth_cmd='ping.exe'\nhealth_interval_secs=19\n",
+        )?;
+        let file = Config::read(&path)?.edit(&path, "", Some(&service()))?;
+        let mut app = file.apps[0].clone();
+        assert_eq!(app.health_interval_secs, Some(19));
+        assert_eq!(app.health_cmd.as_deref(), Some("ping.exe"));
+        app.health_cmd = None;
+        assert!(file.edit(&path, "test", Some(&app)).is_err());
+        assert_eq!(Config::read(&path)?.apps[0].health_interval_secs, Some(19));
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_unsafe_automation_settings() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        for field in [
+            "schedule='bad'",
+            "cron_restart='bad'",
+            "schedule='* * * * *'\nhealth_cmd='ping.exe'",
+            "health_cmd='ping.exe'\nhealth_timeout_secs=0",
+            "health_cmd='ping.exe'\nhealth_interval_secs=4294967296",
+            "health_cmd='ping.exe'\nhealth_max_failures=0",
+            "env={oxmgr_service_port='8000'}",
+            "env={OXMGR_SERVICE_PID='1'}",
+        ] {
+            let raw = format!("version=1\n[[apps]]\nname='test'\ncommand='ping.exe'\n{field}\n");
+            assert!(
+                Config::parse(&dir.path().join(FILE), raw).is_err(),
+                "{field}"
+            );
+        }
         Ok(())
     }
 
