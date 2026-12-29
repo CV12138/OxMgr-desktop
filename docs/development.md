@@ -4,7 +4,7 @@
 
 ## 直接使用 Cargo
 
-目标为 Windows x64。准备 Rust MSVC、Visual Studio C++ 构建工具和 Windows SDK。本机验证使用 Rust 1.95.0。首次构建需要取得锁文件中的 crates，缓存齐全后可以加 `--offline`。仓库根目录包含完整源码和 `web/dist/`，无需克隆上游或预先运行 PowerShell。
+在 `devloop` 分支开发，详见[分支流程](../CONTRIBUTING.md#选择分支)。Windows x64 上需准备 Rust MSVC、Visual Studio C++ 构建工具、Windows SDK、Node.js 22.12 或更新的 22.x 和 npm。无需克隆上游。首次从可信源码构建时会安装锁文件指定的 Rust 和前端依赖，自动执行 npm 脚本。
 
 ```powershell
 cargo check --locked
@@ -16,20 +16,29 @@ cargo test --locked
 
 ## 修改面板
 
-使用 Node.js 22 和 npm。Rust 内嵌 `web/dist/` 的 HTML、JS、CSS 与图标。只运行 Cargo 会使用磁盘上现有的资源。修改 `web/src/`、Vite 配置、公共资源或前端依赖后，先重建再编译。
+[build.rs](../build.rs) 在编译前调用 [web/prepare.mjs](../web/prepare.mjs)。首次构建或依赖清单、锁文件、Node.js 版本等变化时，脚本用 `npm ci` 安装依赖。TypeScript 检查和 Vite 构建通过后，Rust 将 HTML、JavaScript、CSS 和图标嵌入 EXE。运行时无需 npm。
+
+脚本将输入和输出的摘要保存在 `web/node_modules/.oxmgr-dashboard`。面板源码、入口、公共资源或构建配置有变化，或者产物缺失、内容不符时，会重新构建。仅修改 Rust 源码可以复用现有面板。手动全量重建并检查当前状态可执行以下命令。
 
 ```powershell
-npm --prefix web ci --include=dev --include=optional
-npm --prefix web run build
-git status --short -- web
+node web/prepare.mjs --clean
 cargo build --locked
+git status --short -- web
+git ls-files -- web/dist
 ```
 
-把源码和对应的四个 `web/dist/` 文件一起提交。不要手改压缩文件或提交 `node_modules/`。CI 会重建并检查差异。仅改 Rust 时无需 npm。
+最后一条命令应无输出。只提交源文件、配置和锁文件。`web/dist/` 和 `web/node_modules/` 都由工具生成，打包会重建这两个目录，请勿存放手工文件或在同一工作区并发运行前端构建和打包。如果更改产物文件名，需同步修改 `build.rs`、`web/prepare.mjs` 和 `src/daemon/dashboard.rs`。
+
+**离线构建** 需要事先缓存完整的 crates 和当前平台的 npm 包。Cargo 的 `--offline` 只约束 Cargo。可在单独的 PowerShell 会话里执行以下命令。
+
+```powershell
+$env:npm_config_offline = 'true'
+cargo build --offline --locked
+```
 
 ## 常用命令
 
-完整打包另需 PowerShell 7.2 以上、Node.js 22、npm 和 Git。窗口验证需 WebView2 和交互式 Windows 会话。首次安装前端依赖需访问 npm。请在仓库根目录按需选择一条。
+完整打包另需 PowerShell 7.2 以上和 Git。窗口验证需 WebView2 和交互式 Windows 会话。首次安装前端依赖需访问 npm。请在仓库根目录按需选择一条。
 
 ```powershell
 .\build.ps1
@@ -70,4 +79,4 @@ cargo test --locked --features verification --bin OxMgrDesktop -- desktop::updat
 
 ## CI 和维护
 
-[Windows 工作流](../.github/workflows/windows.yml) 在推送到 main、拉取请求或手动触发时，使用只读权限执行 `.\build.ps1 -Test -PackageOnly`。CI 不下载数据库，不创建标签、草稿或 Release。CI 还检查已提交的面板资源与重新构建的输出是否一致。官方版本和修复核对见[上游维护](upstream.md)。
+[Windows 工作流](../.github/workflows/windows.yml) 在推送到 `devloop` 或 `main`、拉取请求或手动触发时，使用只读权限验证干净检出。CI 拒绝跟踪 `web/dist/`，先运行 `cargo check --locked` 验证从源码生成面板以及删除生成的 JS 后自动恢复，再执行 `.\build.ps1 -Test -PackageOnly`，最后检查工作区干净。CI 不下载数据库，不创建标签、草稿或 Release。官方版本和修复核对见[上游维护](upstream.md)。

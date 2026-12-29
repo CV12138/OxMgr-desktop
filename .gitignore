@@ -2,6 +2,7 @@
 /out/
 /release/
 /target/
+/web/dist/
 node_modules/
 state/
 WebView2/

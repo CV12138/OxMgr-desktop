@@ -2,7 +2,7 @@ name: Windows
 
 on:
   push:
-    branches: [main]
+    branches: [main, devloop]
   pull_request:
   workflow_dispatch:
 
@@ -15,6 +15,7 @@ jobs:
     timeout-minutes: 45
     env:
       RUSTUP_TOOLCHAIN: 1.95.0
+      CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -27,7 +28,19 @@ jobs:
         run: |
           rustup toolchain install 1.95.0 --profile minimal --component clippy,rustfmt
           rustup show
+          if (git ls-files -- web/dist) { throw 'Do not commit generated dashboard assets' }
+          if (Test-Path -LiteralPath web/dist) { throw 'Expected a clean checkout' }
+          cargo check --locked
+          if ($LASTEXITCODE) { throw 'Clean Cargo build failed' }
+          $asset = 'web/dist/assets/app.js'
+          $hash = (Get-FileHash -LiteralPath $asset).Hash
+          Remove-Item -LiteralPath $asset
+          cargo check --locked
+          if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $asset).Hash -ne $hash) {
+            throw 'Cargo did not restore the generated dashboard'
+          }
           ./build.ps1 -Test -PackageOnly
-      - name: Verify embedded dashboard matches frontend sources
+      - name: Verify build leaves source files unchanged
         shell: pwsh
-        run: git diff --exit-code --stat -- web/dist
+        run: |
+          if (git status --porcelain --untracked-files=all) { throw 'Unexpected source tree changes' }

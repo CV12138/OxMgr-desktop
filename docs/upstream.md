@@ -16,7 +16,7 @@
 
 迁移提交 `b124b1c` 的第一父提交是原桌面版 `afe3653`，第二父提交是官方 v0.7.0。首次接入时先保留桌面树，再在同一次合并中引入官方 `src/`、测试样例和已有桌面改动。已有桌面入口、依赖锁、React 面板、许可和 CI 保持独立。发行脚本、原版 CLI 端到端测试及无关文档可在官方提交中查阅。
 
-**合入主线时保留合并历史。** 使用正常合并或快进。压缩合并、变基或只挑选迁移提交都会失去官方父提交。后续同步按常规三方合并处理，勿再使用 `--allow-unrelated-histories`、`-s ours` 或整树覆盖。
+**上游同步从 `devloop` 切出 `sync/*` 分支。** 验证后用普通合并或快进合回 `devloop`。将来发版时用合并提交将 `devloop` 合入 `main`。不要压缩、变基或只摘取同步合并提交，否则新引入的上游父提交可能丢失。后续同步按常规三方合并处理，不再使用 `--allow-unrelated-histories`、`-s ours` 或整树覆盖。
 
 ## 换机后首次设置
 
@@ -47,7 +47,7 @@ git merge-base --is-ancestor refs/tags/upstream/v0.7.0 HEAD
 
 ## 只引入一项修复
 
-适合需要提前修正某个问题的情况。先检查 `git status --short` 没有输出。在要维护的桌面分支上创建独立工作分支。以下使用实际演练过的日志修复为例。标题只提到了文档，但它也改动了进程退出事件和测试。当前桌面基线尚未采用该修复。
+适合需要提前修正某个问题的情况。先确认 `git status -sb` 显示当前分支为已同步的 `devloop` 且工作区干净。以下使用实际演练过的日志修复为例。标题只提到了文档，但它也改动了进程退出事件和测试。当前桌面基线尚未采用该修复。
 
 ```powershell
 $fix = '9a4a06c057c1f81b6e7b081656c7b47b99bcf48b'
@@ -62,7 +62,7 @@ git cherry-pick -x $fix
 
 ## 同步一个正式版本
 
-从已验证的桌面分支开始，工作区保持干净。将下列变量设为实际要同步的正式标签。示例以当前基线演示，已经合入的版本无需再次合并。
+从已同步的 `devloop` 开始，工作区保持干净。将下列变量设为实际要同步的正式标签。示例以当前基线演示，已经合入的版本无需再次合并。
 
 ```powershell
 $tag = 'v0.7.0'
@@ -86,8 +86,9 @@ git merge --no-ff --no-commit $ref
 
 1. 用 `git status --short` 和 `git diff --cc` 查冲突。合并时可用 `git show :1:src/process_manager.rs` 查看共同基线。把前缀改为 `:2:` 查看桌面侧，改为 `:3:` 查看上游侧。对照各自改动逐段处理。只暂存已审核文件。
 2. 优先核对 `src/process_manager.rs`、`src/process_manager/`、`src/daemon.rs`、`src/daemon/http.rs`、`src/desktop/`、持久化和启动参数。保留原句柄与 PID 核验、停止授权、退出确认、自动恢复失败暂停、只读 HTTP 和冷启动保护。演练中的日志修复只引入有界的日志读取等待，不能顺带恢复上游进程树清理。
-3. 核对桌面包名、入口、Windows 依赖、两份锁文件和工作流权限。文档按适用范围合并。对桌面已经删除且仍不需要的文件，用 `git rm -- <已确认的冲突文件>` 解决删除冲突。不直接采用上游发布工作流或预编译面板。处理 `web/src/` 后按[开发指南](development.md#修改面板)重新生成 `web/dist/`。
-4. 用独立测试目录运行下列检查。涉及数据库时按[开发指南](development.md)补充 `-TestRedis` 和 `-TestMySQL`。在新目录核实 ZIP、WebView2、双版本号和已有配置兼容性。通过后更新验证记录和更新日志，再按保留历史的方式合回。
+3. 核对桌面包名、入口、Windows 依赖、两份锁文件和工作流权限。文档按适用范围合并。保留桌面的构建与发布流程，核对 `web/src/`、`web/public/`、入口和 Vite 配置。
+4. 官方会提交 `web/dist/`。合并或摘取时，即使有忽略规则，也可能出现“桌面已删除、上游已修改”的冲突，或直接暂存上游新增的生成物。先用 `git status --short -- web/dist` 和 `git ls-files --stage -- web/dist` 查看。确认是生成物后逐项保留删除，例如 `git rm -- web/dist/assets/app.js`。不要删除对应源码或将重建结果暂存。核对忽略规则仍在，按[开发指南](development.md#修改面板)重建，再确认 `git ls-files -- web/dist` 没有输出。
+5. 用独立测试目录运行下列检查。涉及数据库时按[开发指南](development.md)补充 `-TestRedis` 和 `-TestMySQL`。在新目录核实 ZIP、WebView2、双版本号和已有配置兼容性。通过后更新验证记录和更新日志。完整版本合回 `devloop` 后再用 `git merge-base --is-ancestor $ref devloop` 验证祖先关系。单项修复则核对来源提交说明。
 
 ```powershell
 cargo fmt --check

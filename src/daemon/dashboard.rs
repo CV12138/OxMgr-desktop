@@ -37,8 +37,6 @@ use crate::process::ManagedProcess;
 use super::http::{split_path_and_query, HttpRequest, HttpResponse};
 use super::DaemonSnapshot;
 
-// Built by `npm run build` in `web/` (see web/README.md) and committed, so a
-// plain `cargo build` needs no Node.js toolchain.
 const INDEX_HTML: &str = include_str!("../../web/dist/index.html");
 const APP_JS: &str = include_str!("../../web/dist/assets/app.js");
 const APP_CSS: &str = include_str!("../../web/dist/assets/app.css");

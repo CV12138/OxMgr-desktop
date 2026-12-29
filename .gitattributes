@@ -1,5 +1,4 @@
 * text=auto eol=lf
 *.ps1 text eol=crlf
-web/dist/** linguist-generated=true
 *.png binary
 *.ico binary

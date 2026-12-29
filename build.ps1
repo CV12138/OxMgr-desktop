@@ -37,11 +37,9 @@ if ($TestMySQL) {
 }
 $oldTarget = $env:CARGO_TARGET_DIR
 $oldDebug = $env:CARGO_PROFILE_DEV_DEBUG
-Push-Location "$root\web"
+Push-Location $root
 try {
-    Invoke-Checked npm.cmd @('ci','--include=dev','--include=optional','--no-audit','--no-fund')
-    Invoke-Checked npm.cmd @('run','build')
-    Set-Location $root
+    Invoke-Checked node @('web/prepare.mjs','--clean')
     $env:CARGO_TARGET_DIR = "$PSScriptRoot\target"
     $env:CARGO_PROFILE_DEV_DEBUG = '0'
     if ($Test) {

@@ -2,6 +2,10 @@
 
 [构建与调试](development.md) · [验证范围](verification.md) · [发布清单](release-checklist.md)
 
+## 当前阶段
+
+开发分支为 `devloop`。`v0.2.0-rc.1` 供本地试用，目标正式版为 `v0.2.0`。当前优先修复试用中发现的缺陷，保留发行范围。跨设备工作时按[分支约定](../CONTRIBUTING.md#选择分支)获取开发分支，核对[验证记录](verification.md)和[待验收项目](release-checklist.md)。不要把试用目录里的状态和凭据复制到另一台电脑。
+
 ## 运行架构
 
 根目录是 Windows x64 Rust 工程，`src/main.rs` 是产品的统一入口。桌面版本来自 `Cargo.toml`，核心由同一清单的 `[package.metadata.oxmgr]` 记录来源，当前基线为 [OxMgr v0.7.0](https://github.com/Vladimir-Urik/OxMgr/tree/v0.7.0)。
@@ -17,7 +21,7 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `build.ps1`、`scripts/package.ps1` | 重建面板、编译、验证和白名单打包。`web/dist/` 与源码一起提交。 |
+| `build.ps1`、`scripts/package.ps1` | 重建面板、编译、验证和白名单打包。`build.rs` 和 `web/prepare.mjs` 负责自动生成并校验面板。`web/dist/` 不纳入 Git。 |
 | `src/main.rs`、`src/desktop/mod.rs` | 同一 EXE 按参数进入桌面、CLI 或 daemon。设置相对根目录、配置、临时目录和 WebView2。请求经认证 IPC 到守护进程的 `dispatch` 和 `execute`。 |
 | `src/desktop/host.rs`、`bridge.js`、`platform.rs` | Wry/Tao 宿主、同源限制、目录级单窗口事件、Windows 监听 PID 与启动句柄。桌面会话按 activation 识别本窗口启动的进程，自动换 PID 后仍能正确退出。 |
 | `config.rs`、`offline.rs` | 保留 TOML 原文和注释，用 revision 防外部改动覆盖，写入前备份。冷启动检查旧 PID，存活或身份不明时中止。需要恢复时留存 `state/state.json.before-recovery`。 |
