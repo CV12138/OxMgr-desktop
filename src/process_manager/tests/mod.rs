@@ -106,11 +106,31 @@ fn spawnable_fixture_process() -> ManagedProcess {
 
 fn long_running_fixture_process() -> ManagedProcess {
     let mut process = fixture_process();
-    (process.command, process.args) = crate::desktop::fixtures::service(2500);
+    (process.command, process.args) = crate::desktop::fixtures::service();
     process.env = crate::desktop::fixtures::stop_env();
     process.stop_timeout_secs = 10;
     process.desktop_stop = crate::desktop::lifecycle::StopState::from_env(&process.env);
     process
+}
+
+impl ProcessManager {
+    // The upstream reload tests start a second instance. Windows rejects bare-PID
+    // termination, so the test must retire the other fixture by its original handle.
+    pub(crate) async fn stop_extra_fixture(&self) {
+        assert_eq!(self.processes.len(), 1);
+        assert_eq!(self.children.len(), 2);
+        let mut service = self.get_process("api").unwrap();
+        let (&pid, handle) = self
+            .children
+            .iter()
+            .find(|(pid, _)| Some(**pid) != service.pid)
+            .unwrap();
+        service.pid = Some(pid);
+        crate::desktop::adapter::stop(&service, pid, Some(handle))
+            .await
+            .unwrap();
+        assert_eq!(handle.exit_code().unwrap(), 0);
+    }
 }
 
 fn empty_manager(prefix: &str) -> ProcessManager {

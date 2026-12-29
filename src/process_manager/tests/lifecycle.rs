@@ -301,6 +301,7 @@ async fn reload_process_keeps_existing_pid_when_replacement_fails_readiness() {
         .expect("old process should remain registered");
     assert_eq!(current.pid, Some(old_pid));
     assert!(process_exists(old_pid), "old pid should still be alive");
+    manager.stop_extra_fixture().await;
 
     manager
         .shutdown_all()
@@ -364,9 +365,10 @@ async fn reload_process_replaces_pid_when_replacement_becomes_ready() {
     let new_pid = reloaded.pid.expect("reloaded process should have pid");
     assert_ne!(new_pid, old_pid, "reload should swap to a new pid");
     assert!(process_exists(new_pid), "new pid should be alive");
+    manager.stop_extra_fixture().await;
     assert!(
-        wait_for_process_exit(old_pid, Duration::from_secs(10)),
-        "the original timed fixture should exit on its own"
+        wait_for_process_exit(old_pid, Duration::from_secs(2)),
+        "the old fixture must exit after its stop signal"
     );
 
     manager

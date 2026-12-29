@@ -934,7 +934,7 @@ mod tests {
         assert_eq!(process.status.to_string(), "stopped");
         assert_eq!(process.desired_state.to_string(), "stopped");
 
-        let _ = manager.shutdown_all().await;
+        manager.shutdown_all().await.expect("stop test fixtures");
     }
 
     #[tokio::test]
@@ -947,7 +947,7 @@ mod tests {
         assert_eq!(response.status_code, 200);
         assert_eq!(json_body(&response)["message"], "restart 1 process(es)");
 
-        let _ = manager.shutdown_all().await;
+        manager.shutdown_all().await.expect("stop test fixtures");
     }
 
     #[tokio::test]
@@ -959,8 +959,9 @@ mod tests {
             execute_api_request(http_req("POST", "/api/processes/api/reload"), &mut manager).await;
         assert_eq!(response.status_code, 200);
         assert_eq!(json_body(&response)["message"], "reload 1 process(es)");
+        manager.stop_extra_fixture().await;
 
-        let _ = manager.shutdown_all().await;
+        manager.shutdown_all().await.expect("stop test fixtures");
     }
 
     #[tokio::test]
@@ -971,7 +972,7 @@ mod tests {
 
         let response =
             execute_api_request(http_req("POST", "/api/processes/all/stop"), &mut manager).await;
-        assert_eq!(response.status_code, 200);
+        assert_eq!(response.status_code, 200, "{}", json_body(&response));
         assert_eq!(json_body(&response)["message"], "stop 2 process(es)");
 
         assert_eq!(manager.list_processes().len(), 2);
@@ -980,7 +981,7 @@ mod tests {
             .iter()
             .all(|p| matches!(p.status, ProcessStatus::Stopped)));
 
-        let _ = manager.shutdown_all().await;
+        manager.shutdown_all().await.expect("stop test fixtures");
     }
 
     #[tokio::test]
@@ -995,7 +996,7 @@ mod tests {
             execute_api_request(http_req("POST", "/api/processes/api/explode"), &mut manager).await;
         assert_eq!(response.status_code, 404);
 
-        let _ = manager.shutdown_all().await;
+        manager.shutdown_all().await.expect("stop test fixtures");
     }
 
     #[tokio::test]
@@ -1030,7 +1031,7 @@ mod tests {
         let response = execute_api_request(request, &mut manager).await;
         assert_eq!(response.status_code, 401);
         assert_eq!(json_body(&response)["message"], "missing webhook secret");
-        let _ = manager.shutdown_all().await;
+        manager.shutdown_all().await.expect("stop test fixtures");
     }
 
     #[tokio::test]
@@ -1058,7 +1059,7 @@ mod tests {
         let response = execute_api_request(request, &mut manager).await;
         assert_eq!(response.status_code, 401);
         assert_eq!(json_body(&response)["message"], "invalid webhook secret");
-        let _ = manager.shutdown_all().await;
+        manager.shutdown_all().await.expect("stop test fixtures");
     }
 
     #[tokio::test]
@@ -1099,7 +1100,7 @@ mod tests {
             json_body(&response)
         );
 
-        let _ = manager.shutdown_all().await;
+        manager.shutdown_all().await.expect("stop test fixtures");
         let _ = fs::remove_dir_all(git.root);
     }
 
@@ -1336,7 +1337,7 @@ mod tests {
         .expect("logs should be served from snapshot");
         assert!(logs.logs.is_some());
 
-        let _ = manager.shutdown_all().await;
+        manager.shutdown_all().await.expect("stop test fixtures");
     }
 
     #[tokio::test]
@@ -1407,7 +1408,7 @@ mod tests {
             "pull secret hash should be redacted from IPC"
         );
 
-        let _ = manager.shutdown_all().await;
+        manager.shutdown_all().await.expect("stop test fixtures");
     }
 
     async fn start_minimal_service(

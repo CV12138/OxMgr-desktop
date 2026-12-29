@@ -2,7 +2,6 @@
 /.lab*/
 /out/
 /release/
-/upstream/
 /target/
 node_modules/
 state/
