@@ -201,12 +201,6 @@ impl Config {
                             .context("服务端口需为 1 到 65535")
                     })
                     .transpose()?;
-                if !desktop_stop_command.is_empty() || desktop_port.is_some() {
-                    ensure!(
-                        super::adapter::generic(program)?,
-                        "专用服务使用自身的停机和端口检查"
-                    );
-                }
                 if let Some(port) = desktop_port {
                     spec.env
                         .insert(lifecycle::PORT.to_owned(), port.to_string());
@@ -523,8 +517,6 @@ mod tests {
         app.desktop_port = Some(0);
         assert!(Config::read(&path)?.edit(&path, "", Some(&app)).is_err());
         app.desktop_port = Some(65535);
-        app.program = "redis-server.exe".into();
-        assert!(Config::read(&path)?.edit(&path, "", Some(&app)).is_err());
         app.program = "demo.exe".into();
         for line in ["stop.exe", "./stop.cmd", "./stop.exe\nx", "a '"] {
             app.desktop_stop_command = line.into();

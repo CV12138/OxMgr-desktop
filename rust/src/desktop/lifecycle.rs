@@ -74,18 +74,21 @@ pub fn helper(line: &str) -> Result<(PathBuf, Vec<String>)> {
         "停止程序需填写含目录的 EXE 路径，脚本请显式指定解释器"
     );
     let path = program_path(&program).context("找不到停止程序，请核对路径")?;
-    ensure!(
-        super::adapter::generic(&program)?,
-        "不能用服务端程序执行停止命令"
-    );
     Ok((path, words))
 }
 
 pub async fn stop(process: &ManagedProcess, service: &Process, pid: u32, line: &str) -> Result<()> {
     let (program, args) = helper(line)?;
-    if let Some(port) = port(&process.env)? {
-        available(port, Some(pid))?;
-    }
+    let target = port(&process.env)?;
+    let port_value = target.map(|v| v.to_string());
+    let pid_value = pid.to_string();
+    let args = args.iter().map(|arg| {
+        let arg = arg.replace("${OXMGR_SERVICE_PID}", &pid_value);
+        match &port_value {
+            Some(v) => arg.replace("${OXMGR_SERVICE_PORT}", v),
+            None => arg,
+        }
+    });
     let mut command = Command::new(program);
     command
         .creation_flags(0x08000000)
@@ -97,9 +100,24 @@ pub async fn stop(process: &ManagedProcess, service: &Process, pid: u32, line: &
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .kill_on_drop(true);
+    command.env_remove("OXMGR_SERVICE_PORT");
+    if let Some(port) = target {
+        command.env("OXMGR_SERVICE_PORT", port.to_string());
+    } else {
+        ensure!(
+            !line.contains("${OXMGR_SERVICE_PORT}"),
+            "使用端口变量需先填写服务端口"
+        );
+    }
     let seconds = process.stop_timeout_secs.clamp(1, 60);
     timeout(Duration::from_secs(seconds), async {
         if service.running()? {
+            if let Some(port) = target {
+                ensure!(
+                    owner(port)? == Some(pid) && service.running()?,
+                    "无法确认端口 {port} 仍属于 PID {pid}，已取消停止"
+                );
+            }
             let status = command.status().await.context("无法执行停止命令")?;
             ensure!(status.success(), "停止命令返回 {status}，未强制结束服务");
         }

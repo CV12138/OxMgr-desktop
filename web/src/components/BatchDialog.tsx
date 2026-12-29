@@ -66,7 +66,10 @@ export function BatchDialog({ items, revision, onClose, onRefresh, onBusy }: Pro
           全选（{targets.length} / {visible.length}）</label>
       </> : stage === "done" ?
         <p role="status">已完成，成功 {successCount} 项，失败 {targets.length - successCount} 项。</p> :
-        <p>将按列表顺序逐项{verb} {targets.length} 个服务。{action !== "start" && "连接会中断，部分程序可能被强制结束，请先保存数据。"}单项失败后继续处理其余服务。</p>}
+        <p>将按列表顺序逐项{verb} {targets.length} 个服务。{action !== "start" && "请核对停止命令指向各自实例。"}单项失败后继续处理其余服务。
+          {action !== "stop" && targets.some(p => p.missingStop) &&
+            <strong> 以下服务未配置停止命令，启动后需要自行正常停机。{targets.filter(p => p.missingStop).map(p => p.name).join("、")}</strong>}
+        </p>}
       <div className="batch-list">
         {(choosing ? visible : targets).map((p) => <label key={p.name}>
           {choosing && <input type="checkbox" checked={selected.has(p.name)} onChange={() => {

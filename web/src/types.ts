@@ -5,6 +5,7 @@ export type HealthStatus = "unknown" | "healthy" | "unhealthy";
 
 export interface ManagedProcess {
   configured?: boolean;
+  missingStop?: boolean;
   pending?: boolean;
   id: number;
   name: string;

@@ -3,8 +3,9 @@ function Test-Lifecycle {
     $initial = Invoke-Bridge 'load'
     $app = @{
         name='probe'
-        program='ping.exe'
-        args='-t 127.0.0.1'
+        program='./probe.exe'
+        args='serve'
+        desktop_stop_command='./probe.exe stop'
         cwd='中文 目录'
         env=@{HELLO='中文 $$100'}
         restart_policy='never'
@@ -38,7 +39,7 @@ function Test-Lifecycle {
     Assert-True ($saved.apps[0].pending -eq $true) 'Missing pending marker'
     Invoke-Client @('restart','probe') -Fail | Out-Null
     Assert-True ((Invoke-Client @('status','probe') | ConvertFrom-Json).pid -eq $pid1) 'Failed restart interrupted previous process'
-    $app.program = 'ping.exe'
+    $app.program = './probe.exe'
     $app.env.HELLO = '修改后'
     $saved = Invoke-Bridge 'save' @{original='probe';revision=$saved.revision;app=$app}
     $second = Invoke-Client @('restart','probe') | ConvertFrom-Json
@@ -53,27 +54,27 @@ function Test-Lifecycle {
     Invoke-Client @('stop','probe') | Out-Null
     Copy-Item -LiteralPath "$file.bak" -Destination $file -Force
     $saved = Invoke-Bridge 'load'
-    $app.program='mysqld.exe'
+    $app.program='OxMgrDesktop.exe'
     $app.name='blocked'
     $saved = Invoke-Bridge 'save' @{original='probe';revision=$saved.revision;app=$app}
-    $blocked = Invoke-Client @('start','blocked') -Fail
-    Assert-True ($blocked.Contains('数据库')) 'Database guard not applied'
+    Invoke-Client @('start','blocked') -Fail | Out-Null
     $saved = Invoke-Bridge 'remove' @{name='blocked';revision=$saved.revision}
     Assert-True ($saved.apps.Count -eq 0 -and (Invoke-Client @('list','--json')) -eq '[]') 'Stale registration after rename or removal'
-    Write-Output 'PASS external edits, CLI coexistence, preflight, HTTP read-only, stale exit, broken file, database guard'
+    Write-Output 'PASS external edits, CLI coexistence, preflight, HTTP read-only, stale exit, broken file, recursive launch guard'
     if ($TestRedis) {Test-RedisLifecycle}
 }
 
 function Test-PortablePaths {
     $file = "$run\oxfile.toml"
     $folder = New-Item -ItemType Directory "$run\本地 工具"
-    $copy = Join-Path $folder 'ping.exe'
-    Copy-Item -LiteralPath "$env:SystemRoot\System32\ping.exe" -Destination $copy
+    $copy = Join-Path $folder 'probe.exe'
+    Copy-Item -LiteralPath "$run\probe.exe" -Destination $copy
     $base = '${OXMGR_DESKTOP_DIR}'
     $app = @{
         name='portable'
-        program='./本地 工具/ping.exe'
-        args='-t 127.0.0.1'
+        program='./本地 工具/probe.exe'
+        args='serve'
+        desktop_stop_command='./probe.exe stop'
         cwd="$base/本地 工具"
         env=@{TEMP="$base/本地 工具/tmp";TMP="$base/本地 工具/tmp"}
         restart_policy='never'
@@ -87,7 +88,7 @@ function Test-PortablePaths {
     $app.stop_timeout_secs = 2
     $cfg = Invoke-Bridge 'save' @{original='portable';revision=$cfg.revision;app=$app}
     Assert-True (($cfg.apps | Where-Object name -eq 'portable').pending -eq $true) 'Timeout did not trigger pending'
-    $app.program = "$base/本地 工具/ping.exe"
+    $app.program = "$base/本地 工具/probe.exe"
     $cfg = Invoke-Bridge 'save' @{original='portable';revision=$cfg.revision;app=$app}
     $second = Invoke-Client @('restart','portable') | ConvertFrom-Json
     Assert-True ((Get-Process -Id $second.current.pid).Path -eq $copy) 'Directory variable resolved incorrectly'
@@ -179,9 +180,16 @@ function Test-RedisLifecycle {
     $redisFile = "$dir\redis.conf"
     $settings = "bind 127.0.0.1`nport $port`nrequirepass $password`ndir ./`ndbfilename isolated.rdb`nsave `"`"`n"
     [IO.File]::WriteAllText($redisFile,$settings,$utf)
+    $server = "$dir\redis-server.exe"
+    Copy-Item -LiteralPath $redisExe -Destination $server
+    Copy-Item -LiteralPath "$PSScriptRoot\..\..\examples\redis-stop.ps1" -Destination "$dir\stop.ps1"
+    $pwsh = (Join-Path $PSHOME 'pwsh.exe').Replace('\','/')
     $app = @{
         name='isolated-redis'
-        program=$redisExe
+        desktop_port=$port
+        desktop_stop_command="'$pwsh' -NoProfile -NonInteractive -File stop.ps1"
+        stop_timeout_secs=15
+        program=$server
         args='redis.conf'
         cwd=$dir.FullName
         env=@{TEMP="$dir\tmp";TMP="$dir\tmp"}
@@ -202,7 +210,7 @@ function Test-RedisLifecycle {
     try {
         [IO.File]::WriteAllText($redisFile,$settings.Replace($password,'invalid'),$utf)
         $rejected = Invoke-Client @('stop','isolated-redis') -Fail
-        Assert-True ($rejected.Contains('认证失败') -and !$rejected.Contains($password)) 'Redis failed AUTH'
+        Assert-True ($rejected.Contains('返回') -and !$rejected.Contains($password)) 'Redis failed AUTH'
         Assert-True ((Get-NetTCPConnection -State Listen -LocalPort $port).OwningProcess -eq $redisPid) 'Redis killed after AUTH failure'
     } finally {
         [IO.File]::WriteAllText($redisFile,$settings,$utf)
@@ -283,6 +291,9 @@ function Test-Recovery {
         Assert-True ($conflict.Contains('面板端口已占用')) 'Panel conflict was ignored'
     } finally { $occupied.Stop() }
     Assert-True (!(Get-Listeners)) 'Test listeners leaked'
+    if ((Get-Process -Id $restored.current.pid -ErrorAction SilentlyContinue) -eq $null) {
+        Remove-Item -LiteralPath (Join-Path $data.App.cwd 'redis.conf')
+    }
     Write-Output 'PASS daemon crash isolation, live PID guard, state backup, cold start stays stopped, port conflict'
 }
 
@@ -291,8 +302,9 @@ function Test-ExitScope {
     foreach ($name in 'external','owned') {
         $app = @{
             name=$name
-            program='ping.exe'
-            args='-t 127.0.0.1'
+            program='./probe.exe'
+            args='serve'
+        desktop_stop_command='./probe.exe stop'
             cwd=$run.FullName
             env=@{}
             restart_policy='never'
@@ -332,8 +344,9 @@ function Test-Batch {
     foreach ($name in 'batch-a','bad-path','batch-b') {
         $app = @{
             name=$name
-            program=if ($name -eq 'bad-path') {'missing-test.exe'} else {'ping.exe'}
-            args='-t 127.0.0.1'
+            program=if ($name -eq 'bad-path') {'missing-test.exe'} else {'./probe.exe'}
+            args='serve'
+        desktop_stop_command='./probe.exe stop'
             cwd='中文 目录'
             env=@{}
             restart_policy='never'
@@ -362,7 +375,8 @@ function Test-Batch {
 
 [[apps]]
 name = "custom"
-command = "ping.exe -t 127.0.0.1"
+command = "./probe.exe serve"
+desktop_stop_command = "./probe.exe stop"
 restart_policy = "never"
 [apps.logs]
 stdout = "custom-output.log"

@@ -1,4 +1,4 @@
-use super::{lifecycle, platform::Process, redis::Redis};
+use super::{lifecycle, platform::Process};
 use crate::process::{ManagedProcess, RestartPolicy, StartProcessSpec};
 use anyhow::{ensure, Context, Result};
 use std::{
@@ -6,35 +6,21 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Debug, PartialEq)]
-enum Service {
-    Generic,
-    Redis,
-}
-
-pub fn use_kill_on_close(p: &ManagedProcess) -> bool {
-    matches!(classify(&p.command), Ok(Service::Generic)) && !p.env.contains_key(lifecycle::STOP)
-}
-
-pub(super) fn generic(program: &str) -> Result<bool> {
-    Ok(classify(program)? == Service::Generic)
-}
-
-fn classify(program: &str) -> Result<Service> {
-    let base = Path::new(program)
+fn check_program(program: &str) -> Result<()> {
+    let name = Path::new(program)
         .file_name()
-        .and_then(|p| p.to_str())
+        .and_then(|v| v.to_str())
         .context("请填写程序路径")?
         .trim_end_matches([' ', '.'])
         .to_ascii_lowercase();
-    Ok(match base.strip_suffix(".exe").unwrap_or(&base) {
-        "redis-server" => Service::Redis,
-        "mysqld" | "mysqld-nt" | "mariadbd" | "postgres" | "postmaster" | "pg_ctl" => {
-            anyhow::bail!("数据库尚未接入安全停机，已取消操作")
-        }
-        "oxmgrdesktop" | "oxmgr" => anyhow::bail!("不允许将管理器登记为服务"),
-        _ => Service::Generic,
-    })
+    ensure!(
+        !matches!(
+            name.strip_suffix(".exe").unwrap_or(&name),
+            "oxmgrdesktop" | "oxmgr"
+        ),
+        "不允许将管理器登记为服务"
+    );
+    Ok(())
 }
 
 pub(super) fn program_path(program: &str) -> Result<PathBuf> {
@@ -50,10 +36,8 @@ pub(super) fn program_path(program: &str) -> Result<PathBuf> {
     }
     ensure!(path.is_file(), "找不到程序 {program}");
     let full = path.canonicalize()?;
-    ensure!(
-        classify(full.to_str().context("无效程序路径")?)? == classify(program)?,
-        "程序类型与路径不符"
-    );
+    check_program(program)?;
+    check_program(full.to_str().context("无效程序路径")?)?;
     ensure!(
         full != env::current_exe()?.canonicalize()?,
         "不能将管理器登记为服务"
@@ -63,8 +47,7 @@ pub(super) fn program_path(program: &str) -> Result<PathBuf> {
 
 pub fn preflight(spec: &StartProcessSpec, current: Option<u32>) -> Result<()> {
     let words = shell_words::split(&spec.command)?;
-    let (exe, args) = words.split_first().context("缺少程序")?;
-    let kind = classify(exe)?;
+    let exe = words.first().context("缺少程序")?;
     ensure!(
         !spec.cluster_mode
             && spec.schedule.is_none()
@@ -82,21 +65,13 @@ pub fn preflight(spec: &StartProcessSpec, current: Option<u32>) -> Result<()> {
     ensure!(cwd.is_dir(), "工作目录不存在");
     if let Some(line) = spec.env.get(lifecycle::STOP) {
         ensure!(
-            kind == Service::Generic && spec.restart_policy == RestartPolicy::Never,
+            spec.restart_policy == RestartPolicy::Never,
             "自定义停机仅支持重启策略为 never 的普通服务"
         );
         lifecycle::helper(line)?;
     }
     if let Some(port) = lifecycle::port(&spec.env)? {
-        ensure!(kind == Service::Generic, "专用服务使用自身的端口检查");
         lifecycle::available(port, current)?;
-    }
-    if kind == Service::Redis {
-        ensure!(
-            spec.restart_policy == RestartPolicy::Never,
-            "Redis 重启策略必须为 never"
-        );
-        Redis::read(cwd, args)?.check_port(current)?;
     }
     for (k, v) in &spec.env {
         if (k.eq_ignore_ascii_case("TMP") || k.eq_ignore_ascii_case("TEMP"))
@@ -108,20 +83,9 @@ pub fn preflight(spec: &StartProcessSpec, current: Option<u32>) -> Result<()> {
     Ok(())
 }
 
-fn redis(p: &ManagedProcess) -> Result<Redis> {
-    Redis::read(p.cwd.as_deref().unwrap_or(Path::new(".")), &p.args)
-}
-
 pub fn before_spawn(p: &ManagedProcess) -> Result<PathBuf> {
     if let Some(port) = lifecycle::port(&p.env)? {
         lifecycle::available(port, None)?;
-    }
-    if classify(&p.command)? == Service::Redis {
-        ensure!(
-            p.restart_policy == RestartPolicy::Never,
-            "Redis 重启策略必须为 never"
-        );
-        redis(p)?.check_port(None)?;
     }
     program_path(&p.command)
 }
@@ -130,39 +94,24 @@ pub async fn ready(p: &ManagedProcess) -> Result<()> {
     if let Some(port) = lifecycle::port(&p.env)? {
         return lifecycle::ready(p.pid.context("服务未启动")?, port).await;
     }
-    if classify(&p.command)? == Service::Redis {
-        redis(p)?
-            .connect(p.pid.context("Redis 未启动")?, false)
-            .await
-            .context("Redis 已尝试启动，但未能确认就绪，请检查日志和配置")?;
-    }
     Ok(())
 }
 
-pub async fn stop(p: &ManagedProcess, pid: u32) -> Result<bool> {
-    let Some(child) = Process::open(pid)? else {
-        return Ok(true);
-    };
-    let actual = child.path()?;
-    let kind = classify(&p.command)?;
-    ensure!(
-        classify(actual.to_str().context("无效进程路径")?)? == kind
-            && actual.canonicalize()? == program_path(&p.command)?,
-        "进程路径或类型已变化，取消停止"
-    );
-    match kind {
-        Service::Generic => {
-            if let Some(line) = p.env.get(lifecycle::STOP) {
-                lifecycle::stop(p, &child, pid, line).await?;
-                return Ok(true);
-            }
-            Ok(false)
-        }
-        Service::Redis => {
-            redis(p)?.connect(pid, true).await?;
-            Ok(true)
-        }
+pub async fn stop(p: &ManagedProcess, pid: u32, child: Option<&Process>) -> Result<()> {
+    let child = child.context("缺少启动时的进程句柄，无法核对实例，已取消停止")?;
+    if !child.running()? {
+        ensure!(child.successful()?, "进程已异常退出，请核对日志");
+        return Ok(());
     }
+    ensure!(
+        child.path()?.canonicalize()? == program_path(&p.command)?,
+        "进程路径已变化，取消停止"
+    );
+    let line = p
+        .env
+        .get(lifecycle::STOP)
+        .context("启动时未配置停止命令，请通过服务自身工具正常停机，再配置停止命令后启动")?;
+    lifecycle::stop(p, child, pid, line).await
 }
 
 #[cfg(test)]
@@ -170,19 +119,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn blocks_databases_and_recognizes_redis() {
-        for name in [
-            "mysqld",
-            "C:/db/MYSQLD.EXE",
+    fn services_use_the_same_rules() {
+        for exe in [
+            "redis-server.exe",
+            "mysqld.exe",
             "postgres.exe",
-            "pg_ctl",
-            "postmaster.exe",
-            "mariadbd.exe",
-            "mysqld-nt.exe",
+            "minio.exe",
+            "tool",
         ] {
-            assert!(classify(name).is_err());
+            assert!(check_program(exe).is_ok());
         }
-        assert_eq!(classify("C:/srv/Redis-Server.EXE").unwrap(), Service::Redis);
-        assert_eq!(classify("MinIO.exe").unwrap(), Service::Generic);
+        assert!(check_program("OxMgrDesktop.exe").is_err());
     }
 }

@@ -6,17 +6,14 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\lifecycle.ps1"
+. "$PSScriptRoot\proof.ps1"
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $run = New-Item -ItemType Directory -Path "$root\.lab\rust-验证 $([guid]::NewGuid().ToString('N'))"
 $exe = Join-Path $run.FullName 'OxMgrDesktop.exe'
 Copy-Item -LiteralPath $Binary -Destination $exe
 New-Item -ItemType File -Path "$run\verification.marker" | Out-Null
-Set-Content -LiteralPath "$run\mixed.cmd" -Encoding ascii -Value @(
-    '@echo off',
-    'echo unique-stdout',
-    'echo unique-stderr 1>&2',
-    'ping.exe -t 127.0.0.1'
-)
+& rustc --edition 2021 "$PSScriptRoot\probe.rs" -o "$run\probe.exe"
+if ($LASTEXITCODE) {throw 'Could not compile the disposable service'}
 $utf = [Text.UTF8Encoding]::new($false)
 $control = 49930
 $panelPort = 49931
@@ -118,6 +115,7 @@ try {
         Test-Lifecycle
         Test-PortablePaths
         Test-CustomStop
+        Test-StopProof
         Test-Batch
         Test-ExitScope
         if ($TestRedis) { Test-Recovery }

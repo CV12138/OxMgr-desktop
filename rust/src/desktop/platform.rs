@@ -159,6 +159,13 @@ pub fn owner(port: u16) -> Result<Option<u32>> {
 pub struct Process(OwnedHandle);
 
 impl Process {
+    pub fn capture(child: &tokio::process::Child) -> Result<Self> {
+        use std::os::windows::io::BorrowedHandle;
+        let raw = child.raw_handle().context("进程句柄不可用")?;
+        let borrowed = unsafe { BorrowedHandle::borrow_raw(raw) };
+        Ok(Self(borrowed.try_clone_to_owned()?))
+    }
+
     pub fn open(pid: u32) -> Result<Option<Self>> {
         let raw = unsafe {
             OpenProcess(

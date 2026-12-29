@@ -205,7 +205,7 @@ pub fn window(cfg: AppConfig, check: bool) -> Result<()> {
         }
     });
     let window = WindowBuilder::new()
-        .with_title("OxMgr Desktop · Rust 预览")
+        .with_title("OxMgr Desktop · Rust 候选")
         .with_inner_size(LogicalSize::new(1220., 790.))
         .with_min_inner_size(LogicalSize::new(840., 560.))
         .with_visible(!check)

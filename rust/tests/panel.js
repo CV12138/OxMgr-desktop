@@ -88,8 +88,9 @@
       }
       await click("添加服务");
       input("#name", "ui-probe");
-      input("#program", "cmd.exe");
-      input("#args", "/d /c mixed.cmd");
+      input("#program", "./probe.exe");
+      input("#args", "serve");
+      input("#stop-command", "./probe.exe stop");
       input("#namespace", "存储");
       input("#start-order", "20");
       input("#cwd", ".");

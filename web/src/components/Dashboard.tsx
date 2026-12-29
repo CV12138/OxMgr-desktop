@@ -153,14 +153,19 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
 
   const onAction = useCallback(
     (process: ManagedProcess, action: Action) => {
-      if (action === "start") {
+      if (action === "start" && !process.missingStop) {
         void runAction(process, action);
         return;
       }
-      const verb = action === "stop" ? "停止" : "重启";
+      const verb = action === "start" ? "启动" : action === "stop" ? "停止" : "重启";
+      const warning = process.missingStop && action !== "stop"
+        ? "未配置停止命令。启动后管理器无法停止或重启该进程。请确认可以使用服务自身的工具正常停机。"
+        : "";
       setConfirm({
         title: verb + " " + process.name + "？",
-        body: "现有连接会中断，部分程序可能被强制结束。请先保存数据。" +
+        body: warning + (action === "start" ? "" : desktop.management
+          ? "请核对启动时登记的停止命令指向本实例。未确认进程正常退出时不会继续。"
+          : "现有连接会中断，部分程序可能被强制结束。请先保存数据。") +
           (action === "restart" ? "重启时将应用已保存的配置。" : ""),
         label: verb,
         danger: action === "stop",

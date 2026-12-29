@@ -5,8 +5,7 @@ pub(crate) mod lifecycle;
 mod locations;
 mod logs;
 pub(crate) mod offline;
-mod platform;
-mod redis;
+pub(crate) mod platform;
 mod updates;
 
 use crate::{
@@ -36,7 +35,7 @@ pub fn prepare() -> Result<AppConfig> {
         .to_owned();
     ensure!(
         !root.join("oxmgr.exe").exists() && !root.join("OxMgrDesktop.dll").exists(),
-        "请将 Rust 预览版放在独立目录，避免覆盖稳定版"
+        "请将 候选版放在独立目录，避免覆盖旧版"
     );
     #[cfg(feature = "verification")]
     ensure!(
@@ -60,7 +59,7 @@ pub fn prepare() -> Result<AppConfig> {
     env::set_var("OXMGR_DAEMON_ADDR", format!("127.0.0.1:{CONTROL}"));
     env::set_var("OXMGR_API_ADDR", format!("127.0.0.1:{PANEL}"));
     env::set_var("OXMGR_DASHBOARD", "1");
-    env::set_var("OXMGR_DASHBOARD_LABEL", "Rust 预览");
+    env::set_var("OXMGR_DASHBOARD_LABEL", "Rust 候选");
     env::set_var("WEBVIEW2_USER_DATA_FOLDER", root.join("WebView2"));
     let fixed = root.join("WebView2Runtime");
     if fixed.join("msedgewebview2.exe").is_file() {
@@ -125,6 +124,8 @@ pub enum Operation {
         revision: String,
         name: String,
         action: String,
+        #[serde(default, rename = "allowNoStop")]
+        allow_no_stop: bool,
         #[serde(default)]
         expected: Option<Run>,
     },
@@ -279,6 +280,7 @@ async fn execute(
             revision,
             name,
             action,
+            allow_no_stop,
             expected,
         } => {
             let existing = lookup(name);
@@ -305,6 +307,10 @@ async fn execute(
                     .iter()
                     .any(|p| p.name != *name && p.name.eq_ignore_ascii_case(name)),
                 "已有登记的名称大小写不一致"
+            );
+            ensure!(
+                *allow_no_stop || spec.env.contains_key(lifecycle::STOP) || spec.schedule.is_some(),
+                "未配置停止命令，管理器无法停止或重启该进程。请确认能自行正常停机，再加 --allow-no-stop 启动"
             );
             adapter::preflight(&spec, previous.as_ref().and_then(|r| r.pid))?;
             if previous.is_some() {
@@ -422,7 +428,10 @@ async fn run_cli(cfg: AppConfig, args: &[String]) -> Result<()> {
             .await?;
             println!("{}", json!(response.logs));
         }
-        [cmd, name] if matches!(cmd.as_str(), "start" | "stop" | "restart") => {
+        [cmd, name, flags @ ..]
+            if matches!(cmd.as_str(), "start" | "stop" | "restart")
+                && (flags.is_empty() || (cmd != "stop" && flags == ["--allow-no-stop"])) =>
+        {
             let revision = if cmd == "stop" {
                 String::new()
             } else {
@@ -432,6 +441,7 @@ async fn run_cli(cfg: AppConfig, args: &[String]) -> Result<()> {
                 revision,
                 name: name.clone(),
                 action: cmd.clone(),
+                allow_no_stop: !flags.is_empty(),
                 expected: None,
             };
             let result = call(&cfg, op).await?;

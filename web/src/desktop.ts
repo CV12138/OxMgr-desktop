@@ -85,7 +85,9 @@ export const desktop = {
   action: (revision: string, process: ManagedProcess, action: "start" | "stop" | "restart") => {
     const { name, id, pid, last_started_at: started } = process;
     const expected = host?.supportsManagement && action !== "start" ? { name, id, pid, started } : undefined;
-    return call<{ message: string }>("action", { revision, name, action, expected });
+    return call<{ message: string }>("action", {
+      revision, name, action, expected, ...(host?.supportsManagement ? { allowNoStop: !!process.missingStop } : {}),
+    });
   },
   pick: (kind: "program" | "directory") => call<string>(kind),
 };
@@ -117,6 +119,10 @@ export function mergedServices(live: ManagedProcess[], apps: ServiceConfig[]): M
     });
   }
   if (desktop.management) {
+    for (const item of items) {
+      const app = configured.get(item.name);
+      item.missingStop = !!app && !app.desktop_stop_command;
+    }
     const order = new Map(apps.map((app, index) => [app.name, app.start_order ?? index]));
     items.sort((a, b) => (order.get(a.name) ?? Infinity) - (order.get(b.name) ?? Infinity));
   }

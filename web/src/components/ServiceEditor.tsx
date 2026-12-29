@@ -191,14 +191,14 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
                 <label htmlFor="stop-timeout">停止等待时间（秒）</label>
                 <input id="stop-timeout" type="number" min="1" max="60" step="1"
                   value={stopTimeout} onChange={(e) => setStopTimeout(e.target.value)} placeholder="1 至 60，留空继承默认值" />
-                <span className="hint">默认 5 秒。专用停机流程单独计时。</span>
+                <span className="hint">默认 5 秒，包含命令执行和进程退出。</span>
               </div>
             </div>
             <div className="field">
               <label htmlFor="stop-command">自定义停止命令</label>
               <input id="stop-command" value={stopCommand} onChange={(e) => setStopCommand(e.target.value)}
-                placeholder="可选，例 ./tools/stop.exe --local" />
-              <span className="hint">{stopCommand.trim() ? "仅支持从不自动重启。命令失败或超时不会强制结束服务。请勿填写密码。" : "普通服务留空使用通用停止，超时可能强制结束进程树。Redis 请留空。"}</span>
+                placeholder="例如 ./tools/stop.exe --pid ${OXMGR_SERVICE_PID}" />
+              <span className="hint">{stopCommand.trim() ? "请核对目标实例。命令接收 OXMGR_SERVICE_PID 和已核验的 OXMGR_SERVICE_PORT。不要写入密码。选择从不自动重启。" : "留空后管理器无法停止运行中的程序，需要使用服务自身的工具正常停机。"}</span>
             </div>
           </>}
           <div className="field">
