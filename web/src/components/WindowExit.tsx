@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { desktop, errorText } from "../desktop";
+import { forceWarning, interruptWarning } from "../format";
 import { useModal } from "../useModal";
 
 export function WindowExit({ waiting }: { waiting: boolean }) {
@@ -56,7 +57,9 @@ function Dialog({ dismiss }: { dismiss: () => void }) {
         : <>
           <p>运行中的服务和已启用的计划包括 {state.all.join("、")}。</p>
           {state.owned.length > 0 && <p>本次窗口启动了 {state.owned.join("、")}。</p>}
-          <p>仅关闭窗口会保留后台服务和计划。{desktop.management ? "请核对停止命令指向对应实例。无法正常停机时管理器会保留运行。" : "停止服务会断开连接，部分程序可能被强制结束，请先保存数据。"}</p>
+          <p>仅关闭窗口会保留后台服务和计划。选择停止时，各服务会按启动时的配置停机。</p>
+          {state.generic && <p>{interruptWarning}</p>}
+          {state.force?.length > 0 && <strong className="force-warning">{state.force.join("、")} 已允许强制结束。{forceWarning}</strong>}
         </>}
       <div className="dialog-actions">
         <button type="button" className="btn" disabled={busy} onClick={dismiss}>取消</button>

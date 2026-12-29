@@ -249,3 +249,60 @@ function Test-ExitPolicies {
     }
     Write-Output 'PASS never, on_failure, always and manual stop precedence'
 }
+
+function Test-ForceAutomation {
+    $dir = New-Item -ItemType Directory "$run\auto-stop"
+    $app = @{
+        name='auto-stop'
+        program='./probe.exe'
+        args='ignore'
+        cwd='auto-stop'
+        env=@{}
+        restart_policy='never'
+        stop_timeout_secs=1
+        allow_force_kill=$true
+        cron_restart='*/5 * * * * *'
+    }
+    $cfg = Invoke-Bridge 'load'
+    $cfg = Invoke-Bridge 'save' @{original='';revision=$cfg.revision;app=$app}
+    $first = (Invoke-Client @('start',$app.name) | ConvertFrom-Json).current.pid
+    Wait-Condition 'forced cron restart' { (Get-Record $app.name).restart_count -ge 1 }
+    $next = Get-Record $app.name
+    Assert-True ($next.pid -and $first -ne $next.pid -and $next.last_stop_method -eq 'forced' -and !(Get-Process -Id $first -ErrorAction SilentlyContinue)) 'Cron ignored force policy'
+    Wait-Condition 'cron replacement ready' { (Get-Content "$dir\events.txt") -contains "start $($next.pid)" }
+    Invoke-Client @('stop',$app.name) | Out-Null
+    $app.Remove('cron_restart')
+    $app.schedule = '*/2 * * * * *'
+    $cfg = Invoke-Bridge 'save' @{original=$app.name;revision=$cfg.revision;app=$app}
+    Invoke-Client @('start',$app.name) | Out-Null
+    Wait-Condition 'long-running job' {
+        $job = Get-Record $app.name
+        $job.pid -and (Get-Content "$dir\events.txt") -contains "start $($job.pid)"
+    }
+    Invoke-Client @('stop',$app.name) | Out-Null
+    $job = Get-Record $app.name
+    Assert-True (!$job.pid -and !$job.next_run_at -and $job.last_stop_method -eq 'forced' -and !$job.job_runs[-1].success -and $job.job_runs[-1].exit_code -eq 1) 'Forced job reported success'
+    $app.Remove('schedule')
+    $app.args = 'serve'
+    $app.desktop_stop_command = './probe.exe stop'
+    $app.health_cmd = './probe.exe check'
+    $app.health_max_failures = 1
+    $app.health_interval_secs = 2
+    $app.health_timeout_secs = 2
+    $app.max_restarts = 1
+    Set-Content "$dir\stop.mode" 'error'
+    Set-Content "$dir\health.mode" 'error'
+    $cfg = Invoke-Bridge 'save' @{original=$app.name;revision=$cfg.revision;app=$app}
+    $first = (Invoke-Client @('start',$app.name) | ConvertFrom-Json).current.pid
+    Wait-Condition 'forced health restart' { (Get-Record $app.name).restart_count -eq 1 }
+    $next = Get-Record $app.name
+    Assert-True ($next.pid -and $first -ne $next.pid -and $next.last_stop_method -eq 'forced' -and !(Get-Process -Id $first -ErrorAction SilentlyContinue)) 'Health ignored force policy'
+    Wait-Condition 'forced stop after health budget' { (Get-Record $app.name).status -eq 'errored' }
+    $done = Get-Record $app.name
+    Assert-True (!$done.pid -and $done.last_error.Contains('强制') -and $done.last_stop_method -eq 'forced' -and !(Get-Process -Id $next.pid -ErrorAction SilentlyContinue)) 'Health budget stop not confirmed'
+    foreach ($id in $first,$next.pid) {
+        Assert-True ((Get-Content "$dir\events.txt") -contains "stop $id") 'Health skipped custom command'
+    }
+    Invoke-Bridge 'remove' @{name=$app.name;revision=$cfg.revision} | Out-Null
+    Write-Output 'PASS forced cron restart, active scheduled job failure history, health restart and exhausted budget stop'
+}

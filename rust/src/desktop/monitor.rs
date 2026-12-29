@@ -99,8 +99,13 @@ impl ProcessManager {
                     Ok(_) => {
                         if let Some(p) = self.processes.get_mut(&name) {
                             p.status = ProcessStatus::Errored;
+                            let result = p
+                                .desktop_stop
+                                .last_stop_method
+                                .map(|m| m.description())
+                                .unwrap_or("已停止");
                             p.last_error =
-                                Some("健康检查连续失败，已达重启上限，服务已正常停机".into());
+                                Some(format!("健康检查连续失败，已达重启上限，服务{result}"));
                         }
                     }
                     Err(err) => self.pause_automation(

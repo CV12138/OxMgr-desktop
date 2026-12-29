@@ -1,11 +1,15 @@
 // Shapes sent by the daemon (src/daemon/dashboard.rs, src/process.rs, src/events.rs).
 
 export type ProcessStatus = "running" | "stopped" | "crashed" | "restarting" | "errored" | "scheduled";
+export type StopMethod = "generic" | "custom" | "redis";
 export type HealthStatus = "unknown" | "healthy" | "unhealthy";
 
 export interface ManagedProcess {
   configured?: boolean;
-  missingStop?: boolean;
+  stop_method?: StopMethod;
+  allow_force_kill?: boolean;
+  last_stop_method?: "normal" | "forced" | "interrupted" | null;
+  last_stop_code?: number | null;
   pending?: boolean;
   id: number;
   name: string;

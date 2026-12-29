@@ -1,5 +1,9 @@
 param([string]$Config = 'redis.conf')
 $ErrorActionPreference = 'Stop'
+trap {
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 78
+}
 $port = [int]$env:OXMGR_SERVICE_PORT
 $service = Get-Process -Id ([int]$env:OXMGR_SERVICE_PID)
 if ($service.ProcessName -ne 'redis-server' -or !$port) {throw 'Unexpected target'}

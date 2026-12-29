@@ -5,8 +5,8 @@ name = "redis-lab"
 command = "./services/redis/redis-server.exe redis.conf"
 cwd = "./services/redis"
 restart_policy = "never"
-desktop_port = 16379
-desktop_stop_command = """'C:/Program Files/PowerShell/7/pwsh.exe' -NoProfile -NonInteractive -File '${OXMGR_DESKTOP_DIR}/examples/redis-stop.ps1' -Config redis.conf"""
+stop_method = "redis"
+allow_force_kill = false
 stop_timeout_secs = 45
 
 [[apps]]
@@ -14,6 +14,8 @@ name = "mysql-lab"
 command = "./services/mysql/bin/mysqld.exe --no-defaults --basedir=${OXMGR_DESKTOP_DIR}/services/mysql --datadir=${OXMGR_DESKTOP_DIR}/services/mysql/data --tmpdir=${OXMGR_DESKTOP_DIR}/services/mysql/tmp --secure-file-priv=NULL --port=13306 --bind-address=127.0.0.1 --mysqlx=0 --console"
 cwd = "./services/mysql"
 restart_policy = "never"
+stop_method = "custom"
+allow_force_kill = false
 desktop_stop_command = """'C:/Program Files/PowerShell/7/pwsh.exe' -NoProfile -NonInteractive -File '${OXMGR_DESKTOP_DIR}/examples/mysql-control.ps1' -Action stop -Port 13306"""
 stop_timeout_secs = 60
 health_cmd = """'C:/Program Files/PowerShell/7/pwsh.exe' -NoProfile -NonInteractive -File '${OXMGR_DESKTOP_DIR}/examples/mysql-control.ps1' -Action check -Port 13306"""

@@ -64,6 +64,9 @@ pub fn preflight(spec: &StartProcessSpec, current: Option<u32>) -> Result<()> {
         let tokens = shell_words::split(&check.command).context("健康检查命令格式错误")?;
         program_path(tokens.first().context("缺少健康检查程序")?).context("找不到健康检查程序")?;
     }
+    if let Some(redis) = lifecycle::redis_config(&spec.env, spec.cwd.as_deref(), &words[1..])? {
+        redis.check_port(current)?;
+    }
     if let Some(line) = spec.env.get(lifecycle::STOP) {
         lifecycle::helper(line)?;
     }
@@ -81,6 +84,9 @@ pub fn preflight(spec: &StartProcessSpec, current: Option<u32>) -> Result<()> {
 }
 
 pub fn before_spawn(p: &ManagedProcess) -> Result<PathBuf> {
+    if let Some(redis) = lifecycle::redis_config(&p.env, p.cwd.as_deref(), &p.args)? {
+        redis.check_port(None)?;
+    }
     if let Some(port) = lifecycle::port(&p.env)? {
         lifecycle::available(port, None)?;
     }
@@ -91,27 +97,29 @@ pub async fn ready(p: &ManagedProcess) -> Result<()> {
     if p.is_job() {
         return Ok(());
     }
+    if let Some(redis) = lifecycle::redis_config(&p.env, p.cwd.as_deref(), &p.args)? {
+        return redis.connect(p.pid.context("服务未启动")?, false).await;
+    }
     if let Some(port) = lifecycle::port(&p.env)? {
         return lifecycle::ready(p.pid.context("服务未启动")?, port).await;
     }
     Ok(())
 }
 
-pub async fn stop(p: &ManagedProcess, pid: u32, child: Option<&Process>) -> Result<()> {
+pub async fn stop(
+    p: &ManagedProcess,
+    pid: u32,
+    child: Option<&Process>,
+) -> Result<lifecycle::Stopped> {
     let child = child.context("缺少启动时的进程句柄，无法核对实例，已取消停止")?;
-    if !child.running()? {
-        ensure!(child.successful()?, "进程已异常退出，请核对日志");
-        return Ok(());
-    }
-    ensure!(
-        child.path()?.canonicalize()? == program_path(&p.command)?,
-        "进程路径已变化，取消停止"
+    let result = lifecycle::stop(p, child, pid).await?;
+    tracing::info!(
+        "{} PID {pid} {}，退出码 {}",
+        p.name,
+        result.method.description(),
+        result.code
     );
-    let line = p
-        .env
-        .get(lifecycle::STOP)
-        .context("启动时未配置停止命令，请通过服务自身工具正常停机，再配置停止命令后启动")?;
-    lifecycle::stop(p, child, pid, line).await
+    Ok(result)
 }
 
 #[cfg(test)]

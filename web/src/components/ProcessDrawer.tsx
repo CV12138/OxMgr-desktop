@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { stripAnsi } from "../ansi";
 import { desktop, errorText } from "../desktop";
-import { clockTime, commandLine, readStored, relativeTime, writeStored, formatBytes, formatPercent, statusLabel, uptime } from "../format";
+import { clockTime, commandLine, readStored, relativeTime, writeStored, formatBytes, formatPercent, statusLabel, stopLabels, stopResults, uptime } from "../format";
 import type { Action, BusEvent, ManagedProcess } from "../types";
 import type { LiveState } from "../useLive";
 import { useModal } from "../useModal";
@@ -230,6 +230,7 @@ function Details({ process }: { process: ManagedProcess }) {
     try { await desktop.openLocation(kind, process.name); }
     catch (err) { setLocationError(errorText(err)); }
   };
+  const stopCode = process.last_stop_code;
   const rows: [string, string][] = [
     ["ID", process.id < 0 ? "尚未启动" : String(process.id)],
     ["命名空间", process.namespace ?? "-"],
@@ -242,6 +243,14 @@ function Details({ process }: { process: ManagedProcess }) {
       ["连续失败", String(process.health_failures ?? 0) + " / " + process.health_check.max_failures],
       ["检查间隔 / 超时", process.health_check.interval_secs + " 秒 / " + process.health_check.timeout_secs + " 秒"],
       ["已重启 / 上限", process.restart_count + " / " + process.max_restarts],
+    ] as [string, string][] : []),
+    ...(process.stop_method ? [
+      ["停机方式", stopLabels[process.stop_method]],
+      ["允许强制结束", process.allow_force_kill ? "是" : "否"],
+    ] as [string, string][] : []),
+    ...(process.last_stop_method ? [
+      ["上次停机结果", stopResults[process.last_stop_method] +
+        (stopCode != null && stopCode !== process.last_exit_code ? " · 退出码 " + stopCode : "")],
     ] as [string, string][] : []),
     ["上次退出码", process.last_exit_code === null ? "-" : String(process.last_exit_code)],
     ["启动时间", process.last_started_at ? clockTime(process.last_started_at) : "-"],

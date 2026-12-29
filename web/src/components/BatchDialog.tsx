@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { desktop, errorText } from "../desktop";
-import { statusLabel } from "../format";
+import { forceWarning, interruptWarning, statusLabel } from "../format";
 import type { Action, ManagedProcess } from "../types";
 import { useModal } from "../useModal";
 
@@ -31,6 +31,8 @@ export function BatchDialog({ items, revision, onClose, onRefresh, onBusy }: Pro
   const visible = items.filter((item) => eligible(item, action));
   const targets = visible.filter((p) => selected.has(p.name));
   const verb = labels[action];
+  const stopping = action === "start" ? [] : targets.filter(p => p.pid);
+  const force = stopping.filter(p => p.allow_force_kill);
   const all = !!visible.length && targets.length === visible.length;
   useModal(container, onClose, { dismissible: !busy });
   const run = async () => {
@@ -66,9 +68,10 @@ export function BatchDialog({ items, revision, onClose, onRefresh, onBusy }: Pro
           全选（{targets.length} / {visible.length}）</label>
       </> : stage === "done" ?
         <p role="status">已完成，成功 {successCount} 项，失败 {targets.length - successCount} 项。</p> :
-        <p>将按列表顺序逐项{verb} {targets.length} 个服务。{action !== "start" && "请核对停止命令指向各自实例。"}单项失败后继续处理其余服务。
-          {action !== "stop" && targets.some(p => p.missingStop) &&
-            <strong> 以下服务未配置停止命令，启动后需要自行正常停机。{targets.filter(p => p.missingStop).map(p => p.name).join("、")}</strong>}
+        <p>将按列表顺序逐项{verb} {targets.length} 个服务。单项失败后继续处理其余服务。
+          {stopping.some(p => p.stop_method === "custom") && "请核对自定义停止命令指向各自实例。"}
+          {stopping.some(p => p.stop_method === "generic") && interruptWarning}
+          {force.length > 0 && <strong className="force-warning">{force.map(p => p.name).join("、")} 已允许强制结束。{forceWarning}</strong>}
         </p>}
       <div className="batch-list">
         {(choosing ? visible : targets).map((p) => <label key={p.name}>

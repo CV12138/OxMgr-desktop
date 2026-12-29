@@ -1,11 +1,13 @@
 pub(crate) mod adapter;
 mod config;
+mod generic;
 mod host;
 pub(crate) mod lifecycle;
 mod locations;
 mod logs;
 pub(crate) mod offline;
 pub(crate) mod platform;
+mod redis;
 mod updates;
 
 use crate::{
@@ -80,6 +82,10 @@ pub struct Run {
     started: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     activation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    force: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    method: Option<lifecycle::Method>,
 }
 
 impl From<&ManagedProcess> for Run {
@@ -90,6 +96,8 @@ impl From<&ManagedProcess> for Run {
             pid: p.pid,
             started: p.last_started_at,
             activation: None,
+            force: None,
+            method: None,
         }
     }
 }
@@ -127,8 +135,6 @@ pub enum Operation {
         revision: String,
         name: String,
         action: String,
-        #[serde(default, rename = "allowNoStop")]
-        allow_no_stop: bool,
         #[serde(default)]
         expected: Option<Run>,
     },
@@ -141,6 +147,8 @@ pub enum Operation {
 
 fn tracked(manager: &ProcessManager, p: &ManagedProcess) -> Run {
     Run {
+        force: Some(p.desktop_stop.allow_force_kill),
+        method: Some(p.desktop_stop.stop_method),
         activation: manager.activations.get(&p.name).cloned(),
         ..Run::from(p)
     }
@@ -300,7 +308,6 @@ async fn execute(
             revision,
             name,
             action,
-            allow_no_stop,
             expected,
         } => {
             let existing = lookup(name);
@@ -313,6 +320,8 @@ async fn execute(
                             && *expected
                                 == Run {
                                     activation: None,
+                                    force: None,
+                                    method: None,
                                     ..current.clone()
                                 }),
                     "进程已变化，请核对后重试"
@@ -320,8 +329,14 @@ async fn execute(
             }
             if action == "stop" {
                 ensure!(previous.is_some(), "服务未运行，请刷新列表");
-                manager.stop_process(name).await?;
-                return Ok(json!({"message":format!("{name} 已停止。"),"previous":previous}));
+                let stopped = manager.stop_process(name).await?;
+                let result = existing
+                    .filter(|p| p.pid.is_some())
+                    .and(stopped.desktop_stop.last_stop_method);
+                let text = result.map(|m| m.description()).unwrap_or("已停止");
+                return Ok(
+                    json!({"message":format!("{name} {text}。"),"previous":previous,"stopResult":result}),
+                );
             }
             ensure!(action == "start" || action == "restart", "无效操作");
             ensure!(previous.is_none() || action == "restart", "服务正在运行");
@@ -338,25 +353,41 @@ async fn execute(
                     .any(|p| p.name != *name && p.name.eq_ignore_ascii_case(name)),
                 "已有登记的名称大小写不一致"
             );
-            ensure!(
-                *allow_no_stop || spec.env.contains_key(lifecycle::STOP) || spec.schedule.is_some(),
-                "未配置停止命令，管理器无法停止或重启该进程。请确认能自行正常停机，再加 --allow-no-stop 启动"
-            );
             adapter::preflight(&spec, previous.as_ref().and_then(|r| r.pid))?;
-            if previous.is_some() {
-                manager.stop_process(name).await?;
-            }
-            let process = if existing.is_some_and(|p| {
-                p.config_fingerprint == spec.config_fingerprint()
-                    && spec.stdout_log_override.is_none()
-                    && spec.stderr_log_override.is_none()
-            }) {
-                manager.restart_process(name).await?
+            let old = if previous.is_some() {
+                Some(manager.stop_process(name).await?)
             } else {
-                if existing.is_some() {
-                    manager.delete_process(name).await?;
+                None
+            };
+            let stopped = old
+                .as_ref()
+                .filter(|_| existing.is_some_and(|p| p.pid.is_some()))
+                .and_then(|p| p.desktop_stop.last_stop_method);
+            let detail = stopped
+                .map(|m| format!("原进程{}。", m.description()))
+                .unwrap_or_default();
+            let launch = async {
+                if existing.is_some_and(|p| {
+                    p.config_fingerprint == spec.config_fingerprint()
+                        && spec.stdout_log_override.is_none()
+                        && spec.stderr_log_override.is_none()
+                }) {
+                    manager.restart_process(name).await
+                } else {
+                    if existing.is_some() {
+                        manager.delete_process(name).await?;
+                    }
+                    let started = manager.start_process(spec).await?;
+                    if let Some(stopped) = old.as_ref().or(existing) {
+                        manager.retain_stop_result(name, stopped)?;
+                    }
+                    Ok(started)
                 }
-                manager.start_process(spec).await?
+            }
+            .await;
+            let process = match stopped {
+                Some(_) => launch.with_context(|| format!("{detail}新进程启动或登记失败"))?,
+                None => launch?,
             };
             let activation = format!(
                 "{}-{}",
@@ -378,7 +409,7 @@ async fn execute(
                 "重启"
             };
             Ok(
-                json!({"message":format!("{name} 已{verb}。"),"previous":previous,"current":tracked(manager,&process),"readinessError":readiness}),
+                json!({"message":format!("{name} 已{verb}。{detail}"),"previous":previous,"current":tracked(manager,&process),"readinessError":readiness,"stopResult":stopped}),
             )
         }
     }
@@ -400,6 +431,16 @@ async fn call(cfg: &AppConfig, operation: Operation) -> Result<Value> {
 
 pub fn run(args: &[String]) -> Result<()> {
     match args {
+        [a] if a == "--internal-console-request" => {
+            let result = generic::console_request();
+            if let Err(err) = &result {
+                if err.is::<lifecycle::Unverified>() {
+                    eprintln!("{err:#}");
+                    std::process::exit(78);
+                }
+            }
+            return result;
+        }
         [a] if a == "--version" => {
             println!("oxmgr {}", env!("OXMGR_BUILD_VERSION"));
             return Ok(());
@@ -481,7 +522,6 @@ async fn run_cli(cfg: AppConfig, args: &[String]) -> Result<()> {
                 revision,
                 name: name.clone(),
                 action: cmd.clone(),
-                allow_no_stop: !flags.is_empty(),
                 expected: None,
             };
             let result = call(&cfg, op).await?;

@@ -42,12 +42,13 @@ $env:CARGO_PROFILE_DEV_DEBUG = '0'
 cargo test --locked --features verification --bin OxMgrDesktop -- desktop:: oxfile:: env_expand:: storage:: commands::apply:: commands::validate:: schedule:: process_manager::scheduled:: process_manager::tests::cron:: --test-threads=1
 cargo build --locked --features verification
 .\tests\integration.ps1 -PanelOnly
+.\tests\integration.ps1 -StopOnly -TestRedis 'C:\tools\redis\redis-server.exe'
 .\tests\integration.ps1 -TimersOnly
 .\tests\integration.ps1 -DatabaseOnly -TestMySQL 'C:\tools\mysql-8.0.11'
 cargo test --locked --features verification --bin OxMgrDesktop -- desktop::updates::tests::live_release_check --ignored --exact --nocapture
 ```
 
-`-TimersOnly` 只运行健康检查及多种自动恢复条件的组合测试。完整计划任务和定时重启请运行无筛选的 `.\tests\integration.ps1`。联网检查单独执行，需要能访问 GitHub。不要在用户目录中运行测试或将 `verification` 特性打入试用包。
+`-StopOnly` 验证窗口、控制台、授权强制、身份拒绝及定时和健康触发的停机，指定 `-TestRedis` 后再验证 Redis 原生和旧命令。`-PanelOnly` 在两个尺寸的真实 WebView2 里检查表单。上游命令实验见 [Windows 停机实测](windows-stop-evidence.md)。`-TimersOnly` 只运行健康检查及多种自动恢复条件的组合测试。完整计划任务和定时重启请运行无筛选的 `.\tests\integration.ps1`。联网检查单独执行，需要能访问 GitHub。不要在用户目录中运行测试或将 `verification` 特性打入试用包。
 
 ## CI 和维护
 

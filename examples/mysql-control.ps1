@@ -6,6 +6,10 @@ param(
     [string]$ClientFile = 'client.ini'
 )
 $ErrorActionPreference = 'Stop'
+trap {
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 78
+}
 $base = (Get-Location).Path
 $dataPath = (Resolve-Path -LiteralPath $Data).Path.TrimEnd('\','/')
 $client = (Resolve-Path -LiteralPath $ClientFile).Path

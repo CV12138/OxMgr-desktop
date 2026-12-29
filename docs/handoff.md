@@ -1,12 +1,16 @@
 # OxMgr Desktop 工程交接
 
-更新于 2026-12-29。交付目标是可在本地试用的 Windows x64 Rust 候选版。桌面开发标识 `0.1.0+rust.candidate` 仅用于辨认构建，核心固定为 OxMgr v0.7.0。下一次正式版本号尚未确定。保留历史 C# Demo、v0.1.0 Release 与用户目录，停止 C# 功能开发。当前没有发行授权。
+更新于 2026-12-29。交付目标是可在本地试用的 Windows x64 Rust 候选版。桌面开发标识 `0.1.0+rust.candidate.2` 仅用于辨认构建，核心固定为 OxMgr v0.7.0。下一次正式版本号尚未确定。保留历史 C# Demo、v0.1.0 Release 与用户目录，停止 C# 功能开发。当前没有发行授权。
 
 ## 十分钟内了解项目
 
 1. 阅读[试用指南](rust-preview.md)与[服务配置](configuration.md)。从源码运行 `pwsh -NoProfile -File .\build.ps1`，前置工具和可选参数见[开发指南](development.md)。首次下载与编译另需时间。
-2. 双击 `out\OxMgr-Desktop-Candidate\OxMgrDesktop.exe`。先用已停止的 `portable-demo` 检查启动、健康、编辑、日志、重启和停止。ZIP 在 `release\OxMgr-Desktop-Candidate-win-x64.zip`。旧目录 `out\OxMgr-Desktop` 与 `out\OxMgr-Desktop-Preview` 不参与构建。
+2. 项目目录用于开发验证。日常使用将 ZIP 解压到仓库外可写目录，开发时可双击 `out\OxMgr-Desktop-Candidate\OxMgrDesktop.exe`。先用已停止的 `portable-demo` 检查启动、健康、编辑、日志、重启和停止。ZIP 在 `release\OxMgr-Desktop-Candidate-win-x64.zip`。旧目录 `out\OxMgr-Desktop` 与 `out\OxMgr-Desktop-Preview` 不参与构建。
 3. 熟悉[验证记录](verification.md)、[开发路线](../ROADMAP.md)和[发布清单](release-checklist.md)。现阶段先等试用反馈。真实数据库迁移、破坏性动作、兼容性调整、打标签和发布均需另行确认。快装和可编辑环境清单留给后续版本。
+
+## 本轮变更的复查入口
+
+先看 [Windows 停机实验](windows-stop-evidence.md)与[本地回归](verification.md)。`rust/tests/proof.ps1` 和 `probe.rs` 覆盖正常、中断、超时、共享控制台和强制授权。`timers.ps1` 覆盖计划与持续检测。`lifecycle.ps1` 验证 Redis、批量、窗口退出与异常恢复。`panel.js` 在实际 WebView2 中核对服务表单、气泡边界和键盘交互。下一轮重点验证用户的实际配置需求、不同缩放与数据库负载。对 MySQL、PostgreSQL 和 MinIO，先证明实例归属、原生退出与数据回读，再考虑开放新预设。
 
 ## 目录与调用关系
 
@@ -16,7 +20,8 @@
 | `rust/src/main.rs`、`rust/src/desktop/mod.rs` | 同一 EXE 按参数进入桌面、CLI 或 daemon。设置相对根目录、配置、临时目录和 WebView2。请求经认证 IPC 到守护进程的 `dispatch` 和 `execute`。 |
 | `rust/src/desktop/host.rs`、`bridge.js`、`platform.rs` | Wry/Tao 宿主、同源限制、目录级单窗口事件、Windows 监听 PID 与启动句柄。桌面会话按 activation 识别本窗口启动的进程，自动换 PID 后仍能正确退出。 |
 | `config.rs`、`offline.rs` | 保留 TOML 原文和注释，用 revision 防外部改动覆盖，写入前备份。冷启动检查旧 PID，存活或身份不明时中止。需要恢复时留存 `state/state.json.before-recovery`。 |
-| `adapter.rs`、`lifecycle.rs` | 程序与参数预检、可选 TCP 就绪、停止命令解析、辅助进程与受管句柄退出确认。旧 `redis.rs` 只保留源码，未加入模块树。 |
+| `adapter.rs`、`lifecycle.rs` | 程序预检、TCP 就绪、停止策略、原句柄退出确认与结果记录。 |
+| `generic.rs`、`platform.rs`、`redis.rs` | Windows 关闭窗口、独享控制台、句柄与 TCP 连接归属、原生 Redis 保存退出。 |
 | `monitor.rs`、`rust/patches/desktop.patch` | 上游管理器接入异步健康 JoinSet、退出事件、时钟、计划执行、重启和停机保护。`monitor.rs` 用路径属性编入 `process_manager` 内部，减少对原有模块可见性的修改。 |
 | `web/src/desktop.ts`、`components` | React 的桌面桥、配置与登记合并、表单、批量、日志和窗口退出。服务快照、历史和实时日志复用上游 HTTP 和 WebSocket。普通浏览器没有桌面写权限。 |
 | `rust/tests`、`examples` | 隔离回归和可供用户审查的外部停机示例。`probe.rs` 是测试专用进程。`scripts` 下另有历史独立验证工具。 |
@@ -25,10 +30,11 @@ Windows 的管理端口为 `127.0.0.1:47930` 和 `47931`。验证构建改为 `4
 
 ## 行为约定和排错顺序
 
-- 保存只改文件，当前实例和自动计划保留启动时的配置。手动重启先预检新配置，再按旧命令停机。新程序无法启动时不保证自动回滚。修改配置前先备份，停止后改名或删除，旧登记与新配置有冲突时先刷新。
-- 常驻进程缺少停机命令时，GUI 先确认，CLI 需显式附加 `--allow-no-stop`。运行中再添加命令也不能改变旧进程的停机权限。需使用服务原生工具自行收尾。
-- 手动、批量、窗口退出、计划或健康触发统一使用 `adapter::stop`。Windows 保留启动句柄，核对程序路径和可选监听者。辅助工具接收 `OXMGR_SERVICE_PID`，配置端口时还会收到 `OXMGR_SERVICE_PORT`。停止成功必须等实际受管进程正常退出。超时只取消辅助程序，不强杀服务。脚本不能自行转交无法追踪的后台任务。固定目标需使用者自行核实。
-- 健康检查每次完成后再排下一次，命令返回 0 清零连续失败。异步报告需匹配 PID 和仍存活的旧句柄。健康失败达到阈值时即使 `never` 也会尝试正常重启，达到上限则尝试正常停止。失败保留进程并暂停自动重启，持续探测继续。`paused` 按登记 ID 管理，手动操作才能解除。计划重启也增加重启计数。
+- 保存只改文件，当前实例和自动计划保留启动时的配置。手动重启先预检新配置，再按当前实例的停机配置停止。新程序无法启动时不保证自动回滚。修改配置前先备份，停止后改名或删除，旧登记与新配置有冲突时先刷新。
+- `stop_method` 默认根据旧命令是否存在选 `custom` 或 `generic`，Redis 必须显式选 `redis`。`allow_force_kill` 缺省关闭。策略随登记指纹生效，保存只改文件。旧 CLI 的 `--allow-no-stop` 仅作兼容。
+- 手动、批量、窗口退出、计划或健康触发统一使用 `adapter::stop`。核查启动句柄、PID、路径和可选监听者。内置控制台助手检查父子关系和成员。复测见 [Windows 停机实验](windows-stop-evidence.md)。强制结束仅通过原始句柄。核验失败、共享控制台、Redis 认证失败或命令返回 78 时拒绝强制结束。
+- 自定义命令接收 `OXMGR_SERVICE_PID` 和可选 `OXMGR_SERVICE_PORT`。脚本必须自行校验业务目标，禁止向不可追踪的后台进程转交。手动和自动路径记录 `last_stop_method` 与 `last_stop_code`，结果为 `normal`、`interrupted` 或 `forced`，后两项不算任务成功。
+- 健康检查每次完成后再排下一次，命令返回 0 清零连续失败。异步报告需匹配 PID 和仍存活的旧句柄。健康失败达到阈值时即使 `never` 也会尝试重启，达到上限则尝试停止。两者均遵守原实例的停机策略。失败保留进程并暂停自动重启，持续探测继续。`paused` 按登记 ID 管理，手动操作才能解除。计划重启也增加重启计数。
 - UTC Cron 使用 5 或 6 个字段。短任务启用后等下一次，跳过重叠，最多保存 20 次历史。常驻服务使用 `cron_restart`。仅关窗口时计划继续，完全退出管理端后需手动重新启用。
 - 先看 `state/logs/desktop-daemon.log` 和对应服务的 stdout、stderr。停机失败先核对可执行路径、PID、监听者、数据目录与凭据。不要删状态、按进程名终止或把第二个数据库指向同一目录。MySQL 子进程方案见[数据库说明](database-shutdown.md)。管理器看不到任意脚本内部实际操作的目标。
 - 当前只支持 Windows x64 本地单实例。管理循环会等待停止命令，慢停机可能延迟其他操作或计划。多服务退出时已停机的项目不回滚。Windows 原生对话框、长时间压力、活动事务、多版本数据库和不同系统环境仍需验收。

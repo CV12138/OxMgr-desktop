@@ -102,7 +102,7 @@ function Test-MySqlInstance([string]$Source) {
         try {
             $env:OXMGR_SERVICE_PID = "$first"
             $denied = & $pwsh -NoProfile -NonInteractive -File mysql-control.ps1 -Action stop -Port $port -Data empty 2>&1
-            Assert-True ($LASTEXITCODE -ne 0 -and ($denied | Out-String) -match 'directory mismatch') 'Stop accepted a different data directory'
+            Assert-True ($LASTEXITCODE -eq 78 -and ($denied | Out-String) -match 'directory mismatch') 'Stop accepted a different data directory'
         } finally {
             $env:OXMGR_SERVICE_PID = $savedId
             Pop-Location

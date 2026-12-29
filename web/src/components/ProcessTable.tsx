@@ -114,6 +114,8 @@ function Row({
             <span className="dot" />
             {paused ? "暂停" : statusLabel(process.status)}
           </span>
+          {process.last_stop_method === "forced" && <div className="forced-stop">上次强制结束</div>}
+          {process.last_stop_method === "interrupted" && <div className="forced-stop" title="未确认正常收尾">上次中断退出</div>}
           {process.cron_restart && <div className="job-tag" title="定时重启（UTC）">
             <ClockIcon width={12} height={12} />重启 {process.cron_restart}
           </div>}

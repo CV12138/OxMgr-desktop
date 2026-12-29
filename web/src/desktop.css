@@ -18,7 +18,7 @@
 .kpi-row svg { min-width: 0; }
 .kpi-label { font-size: 13px; }
 .toolbar { margin-top: 4px; }
-.dialog.batch-dialog { width: min(580px, 100%); max-height: 92vh; }
+.dialog.batch-dialog { width: min(580px, 100%); max-height: 92vh; overflow-y: auto; }
 .batch-list { overflow: auto; max-height: 42vh; min-height: 36px; }
 .batch-list label { display: flex; align-items: center; gap: 10px; padding: 10px 6px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .batch-list label span { margin-left: auto; font-size: 13px; }
@@ -54,44 +54,95 @@ table.procs { min-width: 700px; }
 .update-link { color: var(--accent); background: none; border: 0; padding: 0; text-align: left; font: inherit; cursor: pointer; }
 .update-link:hover { text-decoration: underline; }
 .check-update { min-width: 90px; }
-.service-editor { max-height: calc(100vh - 32px); width: min(650px, 100%); padding: 20px 24px; overflow: hidden; }
+.service-editor {
+  max-height: calc(100vh - 32px); width: min(756px, 100%); padding: 16px 22px 18px;
+  overflow: hidden; gap: 12px;
+}
 .service-editor > .edit-head, .service-editor .dialog-actions { flex-shrink: 0; }
-.edit-scroll { min-height: 0; overflow-y: auto; margin: 0 -10px 0 -2px; padding: 2px 10px 2px 2px; }
+.edit-scroll { min-height: 0; overflow-y: auto; margin: 0 -12px 0 -3px; padding: 3px 12px 3px 3px; }
 .edit-head .icon-btn { border: 0; background: transparent; color: var(--text-muted); }
 .edit-body {
-  padding: 0; margin: 0; border: none;
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: 15px;
-  min-inline-size: 0;
+  --edit-number-width: clamp(144px, 21%, 170px);
+  padding: 0; margin: 0; border: none; min-inline-size: 0;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px;
 }
-.edit-pair { display: grid; grid-template-columns: 3fr 2fr; gap: 18px; }
-.edit-body .field { min-width: 0; }
+.edit-pair, .edit-arguments, .edit-identity, .edit-lifecycle, .health-fields {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px;
+}
+.edit-identity, .edit-lifecycle { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) var(--edit-number-width); }
+.edit-arguments { grid-template-columns: minmax(0, 1fr) var(--edit-number-width); }
+.edit-lifecycle { border-top: 1px solid var(--line-strong); padding-top: 12px; margin-top: 2px; }
+.edit-body .field { min-width: 0; gap: 4px; }
 .edit-body .field label { font-size: 13px; }
-.edit-body .hint { font: 12px/1.5 var(--sans); }
-.automation { border: 1px solid var(--line-strong); border-radius: 8px; padding: 12px; }
-.automation summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text); }
-.automation > :not(summary) { margin-top: 12px; }
-.automation > .hint { display: block; color: var(--text-muted); }
-.health-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; }
-.edit-body input, .edit-body select, .edit-body textarea {
-  border-radius: 6px; color: var(--text-strong); background: var(--bg-raised);
-  font: 13px/1.55 var(--mono); border: 1px solid var(--line-strong); padding: 8px 11px;
-  width: 100%; min-width: 0; height: 38px; outline: none;
+.field-label { display: flex; align-items: center; gap: 5px; }
+.field-help { display: inline-flex; }
+.field-help button {
+  border: 1px solid var(--text-dim); border-radius: 50%; background: none; color: var(--text-muted);
+  cursor: help; width: 16px; height: 16px; padding: 0; font: 600 11px/1 var(--sans);
 }
-.edit-body textarea { resize: vertical; min-height: 76px; height: auto; }
+.field-help button:hover, .field-help button:focus-visible { color: var(--text-strong); border-color: currentColor; }
+.field-tooltip {
+  position: fixed; z-index: 280; width: max-content; max-width: min(320px, 100vw - 16px);
+  padding-block: 6px; font: 13px/1.55 var(--sans); overflow-wrap: anywhere;
+}
+.field-tooltip > div {
+  color: var(--text-strong); background: #27272a; padding: 9px 12px;
+  border: 1px solid #52525b; border-radius: 7px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36);
+}
+.automation { border: 1px solid var(--line-strong); border-radius: 8px; padding: 9px 12px; }
+.automation summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text); }
+.automation summary span { color: var(--text-muted); font-weight: 400; margin-left: 12px; font-size: 12px; }
+.automation > :not(summary) { margin-top: 10px; }
+.health-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.edit-body input:not([type=checkbox]), .edit-body select, .edit-body textarea {
+  border-radius: 6px; color: var(--text-strong); background: var(--bg-raised);
+  font: 13px/1.45 var(--mono); border: 1px solid var(--line-strong); padding: 6px 10px;
+  width: 100%; min-width: 0; height: 34px; outline: none;
+}
+.edit-body textarea { resize: vertical; min-height: 52px; height: auto; }
 .edit-body select { font-family: var(--sans); }
-.edit-body input:read-only, .edit-body textarea:read-only { color: var(--text-muted); }
-.edit-body input:focus, .edit-body select:focus, .edit-body textarea:focus {
+.edit-body input::placeholder, .edit-body textarea::placeholder { color: var(--text-dim); }
+.edit-body input[readonly], .edit-body textarea[readonly] { color: var(--text-muted); }
+.edit-body input:not([type=checkbox]):focus, .edit-body select:focus, .edit-body textarea:focus {
   border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow);
 }
-.edit-path .btn { flex: none; }
-.service-editor .dialog-actions { padding-top: 16px; border-top: 1px solid var(--line-strong); align-items: center; }
+.edit-body input:disabled { color: var(--text-muted); opacity: 0.55; }
+.edit-path .btn { flex: none; height: 34px; }
+.edit-force { display: flex; align-items: center; gap: 16px; min-height: 26px; }
+.edit-force .field { flex: none; flex-direction: row; align-items: center; gap: 8px; }
+.edit-force input, .edit-force label { cursor: pointer; }
+.edit-force input {
+  appearance: none; padding: 2px; width: 34px; height: 20px; margin: 0;
+  background: #52525b; border: 1px solid transparent; border-radius: 10px;
+}
+.edit-force input::before {
+  content: ""; display: block; background: var(--text-strong);
+  width: 14px; height: 14px; border-radius: 50%; transition: transform 120ms ease-out;
+}
+.edit-force input:checked { background: var(--accent); }
+.edit-force input:checked::before { transform: translateX(14px); }
+.safety-note, .force-warning, .forced-stop { color: #fcd34d; font: 12px/1.5 var(--sans); }
+.force-warning, .forced-stop { display: block; margin-top: 4px; }
+.force-warning { font-size: 13px; overflow-wrap: anywhere; }
+.edit-force input:checked + .field-label label, .edit-force .safety-note > div { color: var(--bad-text); }
+.service-editor .dialog-actions { padding-top: 12px; margin-top: 0; border-top: 1px solid var(--line-strong); align-items: center; }
 .service-editor .dialog-actions .muted { margin-right: auto; font-size: 12px; }
 .service-editor .error-box { max-height: 22vh; overflow-y: auto; flex-shrink: 0; }
-@media (max-height: 680px) {
+@media (max-height: 700px) {
   .service-editor { padding: 12px 18px; gap: 8px; }
-  .edit-body { gap: 10px; }
-  .edit-body .field { gap: 4px; }
-  .service-editor .dialog-actions { padding-top: 10px; }
+  .edit-body { gap: 8px; }
+  .edit-body .field:not(.edit-force .field) { gap: 3px; }
+  .edit-lifecycle { padding-top: 8px; margin-top: 0; }
+  .service-editor .dialog-actions { padding-top: 8px; }
+}
+@media (max-width: 660px) {
+  .edit-identity, .edit-lifecycle, .health-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .edit-identity > :first-child, .edit-lifecycle > :first-child { grid-column: 1 / -1; }
+  .edit-force { flex-direction: column; gap: 6px; align-items: flex-start; }
+  .automation summary span { display: block; margin: 6px 0 0; }
+}
+@media (max-width: 435px) {
+  .edit-arguments, .edit-identity, .edit-lifecycle, .edit-pair, .health-fields { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 1200px) {

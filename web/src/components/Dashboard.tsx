@@ -5,7 +5,7 @@ import { WindowExit } from "./WindowExit";
 import { BatchDialog } from "./BatchDialog";
 import { useUpdates } from "./Updates";
 import { api } from "../api";
-import { clockTime, formatBytes, formatPercent, ISSUE_STATUSES, sparkline } from "../format";
+import { clockTime, formatBytes, formatPercent, forceWarning, interruptWarning, ISSUE_STATUSES, sparkline, stopLabels } from "../format";
 import type { Action, BusEvent, ManagedProcess, Session } from "../types";
 import { useLive } from "../useLive";
 import { describeEvent, eventKey } from "../events";
@@ -157,24 +157,33 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
 
   const onAction = useCallback(
     (process: ManagedProcess, action: Action) => {
-      if (action === "start" && !process.missingStop) {
+      if (action === "start") {
         void runAction(process, action);
         return;
       }
       const verb = process.schedule
-        ? (action === "start" ? "启用计划" : action === "stop" ? "暂停计划" : "重排计划")
-        : action === "start" ? "启动" : action === "stop" ? "停止" : "重启";
-      const warning = process.missingStop && action !== "stop"
-        ? (process.schedule ? "未配置停止命令。执行期间请等待任务结束，再暂停计划。" : "未配置停止命令。启动后管理器无法停止或重启该进程。请确认可以使用服务自身的工具正常停机。")
-        : "";
+        ? (action === "stop" ? "暂停计划" : "重排计划")
+        : action === "stop" ? "停止" : "重启";
+      const method = process.stop_method;
+      const warnings = [];
+      if (desktop.management) {
+        if (process.pid) {
+          if (method) warnings.push("将按启动时的配置执行" + stopLabels[method] + "。");
+          if (method === "generic") warnings.push(interruptWarning);
+          if (method === "custom") warnings.push("请核对命令指向本实例。");
+          if (process.allow_force_kill) warnings.push(forceWarning);
+        } else {
+          warnings.push(process.schedule ? "将取消当前排期。" : "将取消等待中的重启。");
+        }
+      } else {
+        warnings.push("现有连接会中断，部分程序可能被强制结束。请先保存数据。");
+      }
+      if (action === "restart") warnings.push(verb + "时将应用已保存的配置。");
       setConfirm({
         title: verb + " " + process.name + "？",
-        body: warning + (action === "start" ? "" : desktop.management
-          ? "请核对启动时登记的停止命令指向本实例。未确认进程正常退出时不会继续。"
-          : "现有连接会中断，部分程序可能被强制结束。请先保存数据。") +
-          (action === "restart" ? "重启时将应用已保存的配置。" : ""),
+        body: warnings.join(""),
         label: verb,
-        danger: action === "stop",
+        danger: action === "stop" || !!(process.pid && process.allow_force_kill),
         run: () => runAction(process, action),
       });
     },

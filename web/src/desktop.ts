@@ -1,10 +1,12 @@
-import type { ManagedProcess } from "./types";
+import type { ManagedProcess, StopMethod } from "./types";
 
 export interface ServiceConfig {
   pending?: boolean;
   namespace?: string;
   start_order?: number | null;
   stop_timeout_secs?: number | null;
+  stop_method?: StopMethod;
+  allow_force_kill?: boolean;
   desktop_stop_command?: string;
   desktop_port?: number | null;
   schedule?: string | null;
@@ -20,6 +22,10 @@ export interface ServiceConfig {
   cwd: string;
   env: Record<string, string>;
   restart_policy: "never" | "always" | "on_failure";
+}
+
+export function stopMethod(app?: ServiceConfig): StopMethod {
+  return app?.stop_method ?? (app?.desktop_stop_command?.trim() ? "custom" : "generic");
 }
 
 export interface ConfigSnapshot {
@@ -75,7 +81,7 @@ export const desktop = {
     call<{ count: number }>("clearLogs", { expected: { name, id, pid, started: last_started_at } }),
   openLocation: (kind: "config" | "service" | "logs", name?: string) =>
     call<boolean>("openLocation", { kind, name }),
-  exitState: () => call<{ all: string[]; owned: string[] }>("exitState"),
+  exitState: () => call<{ all: string[]; owned: string[]; force: string[]; generic: boolean }>("exitState"),
   closeWindow: () => call("closeWindow"),
   exit: (scope: "all" | "owned") => call("exit", { scope }),
   remove: (revision: string, name: string) => call<ConfigSnapshot>("remove", { revision, name }),
@@ -93,7 +99,7 @@ export const desktop = {
     const { name, id, pid, last_started_at: started } = process;
     const expected = host?.supportsManagement && action !== "start" ? { name, id, pid, started } : undefined;
     return call<{ message: string }>("action", {
-      revision, name, action, expected, ...(host?.supportsManagement ? { allowNoStop: !!process.missingStop } : {}),
+      revision, name, action, expected,
     });
   },
   pick: (kind: "program" | "directory") => call<string>(kind),
@@ -128,8 +134,9 @@ export function mergedServices(live: ManagedProcess[], apps: ServiceConfig[]): M
   if (desktop.management) {
     for (const item of items) {
       const app = configured.get(item.name);
-      item.missingStop = !!app && !app.desktop_stop_command;
-      if (app && !item.pid && item.status === "stopped") {
+      if (app && !item.pid && !["scheduled", "restarting"].includes(item.status)) {
+        item.stop_method = stopMethod(app);
+        item.allow_force_kill = app.allow_force_kill ?? false;
         item.schedule = app.schedule;
         item.cron_restart = app.cron_restart ?? null;
       }

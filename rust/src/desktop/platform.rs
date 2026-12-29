@@ -17,7 +17,8 @@ use windows_sys::Win32::{
         WAIT_OBJECT_0, WAIT_TIMEOUT,
     },
     NetworkManagement::IpHelper::{
-        GetExtendedTcpTable, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
+        GetExtendedTcpTable, MIB_TCPROW_OWNER_PID, MIB_TCP_STATE_ESTAB,
+        TCP_TABLE_OWNER_PID_CONNECTIONS, TCP_TABLE_OWNER_PID_LISTENER,
     },
     Networking::WinSock::AF_INET,
     System::Threading::*,
@@ -105,6 +106,19 @@ pub fn wait_window(handle: &OwnedHandle) -> bool {
 }
 
 pub fn owner(port: u16) -> Result<Option<u32>> {
+    tcp_owner(port, None)
+}
+
+pub fn connection_owner(port: u16, client_port: u16) -> Result<Option<u32>> {
+    tcp_owner(port, Some(client_port))
+}
+
+fn tcp_owner(port: u16, client_port: Option<u16>) -> Result<Option<u32>> {
+    let class = if client_port.is_some() {
+        TCP_TABLE_OWNER_PID_CONNECTIONS
+    } else {
+        TCP_TABLE_OWNER_PID_LISTENER
+    };
     let mut len = 0;
     let mut table = Vec::<u32>::new();
     for _ in 0..5 {
@@ -113,16 +127,7 @@ pub fn owner(port: u16) -> Result<Option<u32>> {
         } else {
             table.as_mut_ptr().cast()
         };
-        let code = unsafe {
-            GetExtendedTcpTable(
-                addr,
-                &mut len,
-                0,
-                AF_INET.into(),
-                TCP_TABLE_OWNER_PID_LISTENER,
-                0,
-            )
-        };
+        let code = unsafe { GetExtendedTcpTable(addr, &mut len, 0, AF_INET.into(), class, 0) };
         if code == ERROR_INSUFFICIENT_BUFFER {
             table.resize((len as usize).div_ceil(4), 0);
             continue;
@@ -141,6 +146,15 @@ pub fn owner(port: u16) -> Result<Option<u32>> {
         };
         let mut found = None;
         for row in rows {
+            if let Some(remote) = client_port {
+                if row.dwState != MIB_TCP_STATE_ESTAB as u32
+                    || row.dwLocalAddr != 0x0100007f
+                    || row.dwRemoteAddr != 0x0100007f
+                    || u16::from_be(row.dwRemotePort as u16) != remote
+                {
+                    continue;
+                }
+            }
             if matches!(row.dwLocalAddr, 0 | 0x0100007f)
                 && u16::from_be(row.dwLocalPort as u16) == port
             {
@@ -197,13 +211,30 @@ impl Process {
         }
     }
 
-    pub fn successful(&self) -> Result<bool> {
+    pub fn verify_pid(&self, pid: u32) -> Result<()> {
+        ensure!(
+            pid != 0 && unsafe { GetProcessId(self.0.as_raw_handle()) } == pid,
+            "进程句柄与 PID 不匹配，已取消停止"
+        );
+        Ok(())
+    }
+
+    pub fn force(&self, pid: u32) -> Result<()> {
+        self.verify_pid(pid)?;
+        ensure!(self.running()?, "进程已退出，已取消强制结束");
+        if unsafe { TerminateProcess(self.0.as_raw_handle(), 1) } == 0 {
+            return Err(io::Error::last_os_error()).context("Windows 拒绝强制结束受管进程");
+        }
+        Ok(())
+    }
+
+    pub fn exit_code(&self) -> Result<i32> {
         let mut code = 0;
         ensure!(
             unsafe { GetExitCodeProcess(self.0.as_raw_handle(), &mut code) } != 0,
             "无法确认退出状态"
         );
-        Ok(code == 0)
+        Ok(code as i32)
     }
 
     pub fn path(&self) -> Result<PathBuf> {
@@ -231,4 +262,23 @@ pub fn verify_daemon() -> Result<u32> {
         "端口 {CONTROL} 和 {PANEL} 正被其他程序或另一份 OxMgr 使用，请先从原目录安全退出管理器"
     );
     Ok(pid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Process;
+
+    #[test]
+    fn wrong_pid_never_authorizes_a_handle() {
+        let pid = std::process::id();
+        let handle = Process::open(pid).unwrap().unwrap();
+        assert!(handle.verify_pid(pid).is_ok());
+        assert!(handle.verify_pid(0).is_err());
+        assert!(handle
+            .force(pid + 1)
+            .unwrap_err()
+            .to_string()
+            .contains("不匹配"));
+        assert!(handle.running().unwrap());
+    }
 }

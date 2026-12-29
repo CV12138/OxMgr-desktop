@@ -82,8 +82,16 @@ impl Session {
                     .map(|r| r.name.clone())
                     .collect::<Vec<_>>();
                 let names = runs.iter().map(|r| r.name.clone()).collect::<Vec<_>>();
+                let force = runs
+                    .iter()
+                    .filter(|r| r.pid.is_some() && r.force == Some(true))
+                    .map(|r| r.name.clone())
+                    .collect::<Vec<_>>();
+                let generic = runs.iter().any(|r| {
+                    r.pid.is_some() && r.method == Some(super::lifecycle::Method::Generic)
+                });
                 self.snapshot = Some(runs);
-                Ok(json!({"all":names,"owned":owned}))
+                Ok(json!({"all":names,"owned":owned,"force":force,"generic":generic}))
             }
             "exit" => {
                 let expected = self.snapshot.take().context("请重新确认退出")?;
@@ -211,12 +219,19 @@ pub fn window(cfg: AppConfig, check: bool) -> Result<()> {
             }
         }
     });
+    let size = LogicalSize::new(1220., 790.);
+    #[cfg(feature = "verification")]
+    let size = if check && std::fs::read_to_string("verification.marker")?.trim() == "compact" {
+        LogicalSize::new(840., 560.)
+    } else {
+        size
+    };
     let window = WindowBuilder::new()
         .with_title(concat!(
             "OxMgr Desktop · Rust 候选 ",
             env!("CARGO_PKG_VERSION")
         ))
-        .with_inner_size(LogicalSize::new(1220., 790.))
+        .with_inner_size(size)
         .with_min_inner_size(LogicalSize::new(840., 560.))
         .with_visible(!check)
         .build(&events)?;

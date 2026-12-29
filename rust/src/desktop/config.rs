@@ -36,6 +36,10 @@ pub struct App {
     #[serde(default)]
     desktop_stop_command: String,
     #[serde(default)]
+    stop_method: Option<lifecycle::Method>,
+    #[serde(default)]
+    allow_force_kill: bool,
+    #[serde(default)]
     desktop_port: Option<u16>,
     #[serde(default)]
     schedule: Option<String>,
@@ -214,6 +218,36 @@ impl Config {
                     .unwrap_or_default()
                     .trim()
                     .to_owned();
+                let requested = row
+                    .get("stop_method")
+                    .map(|item| match item.as_str() {
+                        Some("generic") => Ok(lifecycle::Method::Generic),
+                        Some("custom") => Ok(lifecycle::Method::Custom),
+                        Some("redis") => Ok(lifecycle::Method::Redis),
+                        _ => anyhow::bail!("无效停机方式，可选 generic、custom 或 redis"),
+                    })
+                    .transpose()?;
+                let method = lifecycle::Method::resolve(requested, &desktop_stop_command)?;
+                let allow_force_kill = row
+                    .get("allow_force_kill")
+                    .map(|item| {
+                        item.as_bool()
+                            .context("allow_force_kill 需要布尔值 true 或 false")
+                    })
+                    .transpose()?
+                    .unwrap_or(false);
+                if allow_force_kill {
+                    spec.env
+                        .insert(lifecycle::FORCE.to_owned(), "1".to_string());
+                }
+                if method == lifecycle::Method::Redis {
+                    ensure!(
+                        args.len() == 1 && !args[0].starts_with('-') && !args[0].is_empty(),
+                        "Redis 原生停机需要一个配置文件路径作为唯一启动参数"
+                    );
+                    spec.env
+                        .insert(lifecycle::REDIS.to_owned(), "1".to_string());
+                }
                 let desktop_port = row
                     .get("desktop_port")
                     .map(|v| {
@@ -297,6 +331,8 @@ impl Config {
                     max_restarts: Some(spec.max_restarts),
                     name,
                     desktop_stop_command,
+                    stop_method: Some(method),
+                    allow_force_kill,
                     desktop_port,
                     schedule: spec.schedule.clone(),
                     cron_restart: spec.cron_restart.clone(),
@@ -461,6 +497,13 @@ impl Config {
                     row.remove(key);
                 }
             }
+            let method = lifecycle::Method::resolve(a.stop_method, &a.desktop_stop_command)?;
+            if prev.is_none_or(|p| p.stop_method != Some(method)) {
+                row["stop_method"] = value(method.label());
+            }
+            if prev.is_none_or(|p| p.allow_force_kill != a.allow_force_kill) {
+                row["allow_force_kill"] = value(a.allow_force_kill);
+            }
             if prev.is_none_or(|p| p.desktop_stop_command != a.desktop_stop_command) {
                 if a.desktop_stop_command.trim().is_empty() {
                     row.remove("desktop_stop_command");
@@ -568,6 +611,8 @@ mod tests {
             start_order: None,
             stop_timeout_secs: None,
             desktop_stop_command: String::new(),
+            stop_method: None,
+            allow_force_kill: false,
             desktop_port: None,
             schedule: None,
             cron_restart: None,
@@ -642,6 +687,49 @@ mod tests {
             assert_eq!(file.apps[0].program, app.program);
             assert_eq!(file.raw.matches(DESKTOP_DIR).count(), 2);
             assert!(!file.raw.contains(directory));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn optional_stop_policy_roundtrip() -> Result<()> {
+        use lifecycle::Method;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join(FILE);
+        let raw = "version=1\n[[apps]]\nname='test'\ncommand='probe.exe'\n";
+        fs::write(&path, raw)?;
+        let old = Config::read(&path)?;
+        let mut app = old.apps[0].clone();
+        assert_eq!(app.stop_method, Some(Method::Generic));
+        assert!(!app.allow_force_kill);
+        app.allow_force_kill = true;
+        app.stop_timeout_secs = Some(3);
+        let new = old.edit(&path, "test", Some(&app))?;
+        assert!(new.raw.contains("allow_force_kill = true"));
+        assert_eq!(new.specs[0].env[lifecycle::FORCE], "1");
+        app.allow_force_kill = false;
+        app.stop_method = Some(Method::Custom);
+        app.desktop_stop_command = "./control.exe stop".into();
+        let custom = new.edit(&path, "test", Some(&app))?;
+        assert_eq!(custom.apps[0].stop_method, Some(Method::Custom));
+        assert!(!custom.specs[0].env.contains_key(lifecycle::FORCE));
+        let legacy = Config::parse(
+            &path,
+            format!("{raw}desktop_stop_command='./control.exe'\n"),
+        )?;
+        assert_eq!(legacy.apps[0].stop_method, Some(Method::Custom));
+        for bad in [
+            "allow_force_kill='false'",
+            "stop_method='bad'",
+            "stop_method='custom'",
+            "stop_method='redis'",
+            "stop_method='generic'\ndesktop_stop_command='./x.exe'",
+            "env={oxmgr_desktop_internal_force_v1='1'}",
+        ] {
+            assert!(
+                Config::parse(&path, format!("{raw}{bad}\n")).is_err(),
+                "{bad}"
+            );
         }
         Ok(())
     }

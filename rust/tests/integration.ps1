@@ -5,6 +5,7 @@ param(
     [string]$TestMySQL,
     [switch]$DatabaseOnly,
     [switch]$TimersOnly,
+    [switch]$StopOnly,
     [switch]$PanelOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -100,6 +101,10 @@ function Test-Panel {
     $raw = Get-Content "$run\state\logs\ui-probe.out.log" -Raw -Encoding utf8
     Assert-True ($raw.Contains('127.0.0.1') -and !$raw.Contains([char]0xfffd)) 'Broken local code page handling'
     Write-Output 'PASS desktop bootstrap, duplicate, WebView2, CRUD, actions, pending, logs, session'
+    Set-Content "$run\verification.marker" 'compact' -Encoding utf8NoBOM
+    $compact = Invoke-Client @('--verify-window')
+    Assert-True ($compact -eq 'panel=true') 'Small WebView2 layout failure'
+    Write-Output 'PASS minimum 840 x 560 WebView2 layout, scrolling, visible actions and unobstructed keyboard/mouse tooltips'
 }
 function Stop-TestDaemon {
     if (!$script:daemon -or $script:daemon.HasExited) {return}
@@ -115,11 +120,15 @@ if (Get-Listeners) {throw 'Test ports already occupied'}
 Write-Output "Isolated run in $run"
 try {
     Assert-True ((Invoke-Client @('--version')) -eq 'oxmgr 0.7.0') 'Engine version'
-    if ($DatabaseOnly -or $TimersOnly) {
+    if ($DatabaseOnly -or $TimersOnly -or $StopOnly) {
         $script:daemon = Start-Client @('daemon','run')
         Wait-Condition 'isolated daemon' { @(Get-Listeners).Count -eq 2 }
         Assert-True ((Get-TestDaemon).Id -eq $daemon.Id) 'Wrong test daemon'
-        if ($DatabaseOnly) {
+        if ($StopOnly) {
+            Test-StopProof
+            Test-ForceAutomation
+            if ($TestRedis) { Test-RedisLifecycle }
+        } elseif ($DatabaseOnly) {
             if (!$TestMySQL) {throw 'Missing MySQL installation path'}
             Test-MySqlInstance $TestMySQL
         } else {Test-Health}
@@ -135,6 +144,7 @@ try {
         Test-CronRestart
         Test-ExitPolicies
         Test-Health
+        Test-ForceAutomation
         Test-Batch
         if ($TestMySQL) {Test-MySqlInstance $TestMySQL}
         Test-ExitScope
