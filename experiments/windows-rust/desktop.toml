@@ -1,9 +1,0 @@
-[target.'cfg(windows)'.dependencies.tao]
-version = "=0.38.0"
-default-features = false
-features = ["rwh_06"]
-
-[target.'cfg(windows)'.dependencies.wry]
-version = "=0.58.2"
-default-features = false
-features = ["os-webview"]

@@ -6,7 +6,7 @@ $source = Get-Item -LiteralPath $TestRedis
 if ($source.Name -ine 'redis-server.exe' -or $source.VersionInfo.FileVersion -ne '5.0.14.1') {
     throw 'Provide the trusted redis-server.exe 5.0.14.1'
 }
-$root = (Resolve-Path "$PSScriptRoot\..\..").Path
+$root = (Resolve-Path "$PSScriptRoot\..").Path
 $work = New-Item -ItemType Directory -Path "$root\.lab\win-stop-$([guid]::NewGuid().ToString('N'))"
 Write-Output "Isolation $work"
 $port = 39784

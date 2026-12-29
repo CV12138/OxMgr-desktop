@@ -1,7 +1,7 @@
 #Requires -Version 7.2
 param([Parameter(Mandatory)][string]$Binary)
 $ErrorActionPreference = 'Stop'
-$lab = (Resolve-Path "$PSScriptRoot\..\..\.lab").Path
+$lab = (Resolve-Path "$PSScriptRoot\..\.lab").Path
 $dir = New-Item -Type Directory "$lab\production-$([guid]::NewGuid().ToString('N'))"
 $exe = Join-Path $dir 'OxMgrDesktop.exe'
 Copy-Item -LiteralPath $Binary -Destination $exe
@@ -39,6 +39,6 @@ Test-Argument '--test-request' '可用命令' 1
 if ((Get-Content "$dir\oxfile.toml" -Raw).Trim() -ne 'version = 1' -or !(Test-Path "$dir\state\tmp")) {
     throw 'Incorrect first launch layout'
 }
-Copy-Item -LiteralPath "$PSScriptRoot\..\..\examples\services.toml" -Destination "$dir\oxfile.toml" -Force
+Copy-Item -LiteralPath "$PSScriptRoot\..\examples\services.toml" -Destination "$dir\oxfile.toml" -Force
 Test-Argument 'validate' '配置有效，共 3 个服务' 0
 Write-Output 'PASS release engine and desktop versions, portable layout, verification commands excluded'

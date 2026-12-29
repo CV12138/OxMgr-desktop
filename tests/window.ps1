@@ -1,6 +1,6 @@
 #Requires -Version 7.2
 $ErrorActionPreference = 'Stop'
-$root = (Resolve-Path "$PSScriptRoot\..\..").Path
+$root = (Resolve-Path "$PSScriptRoot\..").Path
 $zip = "$root\release\OxMgr-Desktop-Candidate-win-x64.zip"
 $expected = (Get-Content -LiteralPath "$zip.sha256" -Raw).Split(' ')[0]
 if ((Get-FileHash -LiteralPath $zip).Hash -ne $expected) {throw 'ZIP hash mismatch'}

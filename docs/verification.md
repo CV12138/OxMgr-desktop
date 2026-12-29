@@ -1,6 +1,6 @@
-# Windows 验证记录
+# Windows 验证范围
 
-[操作指南](rust-preview.md) · [复现命令](development.md) · [交接说明](handoff.md)
+[操作指南](usage.md) · [复现命令](development.md) · [交接说明](handoff.md)
 
 ## 2026-12-29 Rust 本地候选版 `0.1.0+rust.candidate.3`
 
@@ -8,11 +8,12 @@ Windows x64、Rust 1.95.0 MSVC、Node.js 22、WebView2。执行 `.\build.ps1 -Te
 
 | 检查 | 通过的行为 |
 | --- | --- |
+| 工程结构 | 用 `git archive` 导出纯源码到新目录，指定固定上游，执行 `.\build.ps1 -PrepareOnly`、`cargo fmt --check` 和 `cargo check --locked`。Cargo 只识别 `src/main.rs` 一个二进制入口和 `build.rs`。按交接步骤重建补丁与原件逐字节一致 |
 | 固定源码 | 核对 OxMgr v0.7.0 提交，应用补丁，npm 锁定依赖，TypeScript 和 Vite 构建，Rust 格式和验证、普通两种构建的 Clippy |
 | 定向单元测试 | 76 项通过，0 项失败。默认忽略 1 项联网测试。筛选桌面、Oxfile、环境变量、持久化、apply、validate 及定时解析等模块。未运行完整上游套件 |
 | 隐藏 WebView2 | 默认 1220 × 790 和最小 840 × 560 窗口。检查表单宽度、滚动、操作栏、鼠标和键盘帮助、Esc、遮挡、停止命令与独立开关回读。实测填写自定义命令、缺失目录和端口报错、清空后恢复通用停机并实际启动和停止。增删改、复制改名、排序分组、待生效、启停重启、批量部分失败、退出范围、重复打开、窗口重连、缓存和更新标记 |
 | 文件和日志 | 中文带空格路径、变量、临时目录、配置冲突和错误文件保护。日志合并、筛选导出、视图清屏、仅已停机默认日志可清理。系统打开操作仅核对目标路径，导出用固定测试目标 |
-| 通用停机 | [对照上游 taskkill](windows-stop-evidence.md)。管理器实际发送 WM_CLOSE、独享控制台 Ctrl+C。处理器正常退出、默认处理器中断、忽略信号超时、完全没有窗口与控制台、共享控制台拒绝广播均通过 |
+| 通用停机 | [对照上游 taskkill](#通用停机)。管理器实际发送 WM_CLOSE、独享控制台 Ctrl+C。处理器正常退出、默认处理器中断、忽略信号超时、完全没有窗口与控制台、共享控制台拒绝广播均通过 |
 | 强制授权 | 默认关闭，编辑不追溯当前实例。授权后对忽略信号、无信号渠道、工具错误、超时、返回 0 却未退出的探针验证强制结束及更换 PID。原句柄与 PID 不符、控制台共享、端口失去归属、命令返回 78 均拒绝。另测 never、on_failure、always |
 | 统一策略 | 批量中同时正常与强制停止，逐项显示结果。窗口停止本次强制结束已授权探针，保留其他实例。定时重启、健康触发重启及用尽预算均核对旧 PID 已退出，强制结束的计划任务记录失败及退出码 1 |
 | 计划任务 | UTC 五段解析及冷启动重新启用。六段每 2 秒触发，单轮耗时 2.55 秒，检查事件顺序和无重叠。退出码 6 进入历史，之后能恢复。暂停、恢复和执行中正常停止均保留记录 |
@@ -23,74 +24,30 @@ Windows x64、Rust 1.95.0 MSVC、Node.js 22、WebView2。执行 `.\build.ps1 -Te
 | 优化版 | 空目录只放 EXE，生成空清单和本地状态。两个版本号正确，拒绝验证入口，能解析三个服务模板。白名单 ZIP 解压到带空格中文路径，正常启动、探测、重启、双通道日志、正常停机和端口释放通过 |
 | 无参数窗口 | 将 ZIP 解压到新目录，Win32 隔离桌面无参数启动。检查可见窗口标题、WebView2 缓存和更新标记。第二次启动退出码为 0，首个窗口及管理端保持不变。空闲管理端正常退出 |
 
-`rust/tests/integration.ps1` 的完整本机路径共输出 22 组 PASS，另外两组来自优化版检查和 ZIP 运行。无参数窗口是单独脚本。CI 不带数据库参数。上述验证不涉及真实服务迁移、生产负载、完整交互终端兼容、系统对话框、固定版 WebView2、休眠跨时区或长期稳定性。
+本机从仓库根目录执行完整回归，包含 `tests/integration.ps1` 的 22 组检查、优化版和 ZIP 各 1 组检查。另运行 `.\tests\window.ps1`。CI 使用 `.\build.ps1 -Test -PackageOnly`，不含数据库和无参数窗口测试。详细参数见[开发指南](development.md)。
 
-### 当前成品补测
+## 通用停机
 
-- `rust/tests/window.ps1` 首次执行时窗口未通过就绪验收，清理报错覆盖了原始错误。核对测试目录、进程路径和空的登记状态后，结束了残留的隔离窗口。验收脚本现等待进程路径、窗口标题、缓存和检查标记全部可读，并在清理前记录初始异常。使用同一 ZIP 连续复测三轮，三次均能启动、重复打开并退出，端口释放。
-- 将 ZIP 解压到带中文与空格的独立目录，从包内 `database-shutdown.md` 直接读取带口令示例命令，配置文件名改为 `redis.windows.conf`。通过系统 Windows PowerShell 5.1 和 `examples/redis-stop.ps1` 验证服务停机、RDB 读回及再次正常退出。测试口令未出现在 `oxfile.toml` 和 `state/state.json` 中。
-- 使用 ZIP 内的 `examples/services.toml` 把 MySQL 示例中的 PowerShell 7 路径替换为实际位置。独立目录中的 Redis、MySQL 与 UTC 定时任务同时运行。MySQL 健康检查成功，任务历史记录成功，Redis 调用 `redis-cli.exe` 保存并重启，最终各自通过自定义命令停止。端口 16379、13306 和管理器端口均已释放。
-- 主动终止隔离管理端后，受管 Redis 仍存活。新管理端检测到旧 PID 后拒绝接管。原进程自行退出后能恢复，冷启动不自动重新启用计划。
+原版 Windows 路径使用 `taskkill /T`。在本机隔离实验中，不带 `/F` 时未能关闭控制台探针或 Redis 副本。忽略 `WM_CLOSE` 的窗口甚至在工具返回 0 后仍然存活。独立控制台的 Ctrl+C 能让自带处理器的探针收尾，默认处理器则可能以 `0xC000013A` 中断。管理器始终等待受管句柄确认退出。数据库应使用经过实例核验的专用工具，并保持强制结束关闭。
 
-### 早期候选版升级与成品复验（历史）
+原版 `apply` 会启动已停止的条目，修改环境变量后可能替换运行中的登记。桌面保存只写文件，启动和重启按选中项执行。完整停机约定见[交接说明](handoff.md#行为约定和排错顺序)。
 
-`0.1.0+rust.candidate.2` 曾包含 Redis 原生预设，当前已移除。该版基于 OxMgr 0.7.0，通过当时的 22 组集成验证和 2 组成品检查。另用 `rust/tests/window.ps1` 运行最终 ZIP 的无参数窗口，验证重复打开、缓存和退出。
+## 独立实验
 
-- 将上一个 Rust 候选 EXE 单独放入空白目录，用合成配置启动再停止带自定义命令的探针。保持状态和清单，仅替换 EXE。新程序识别原登记 ID 和自定义策略，无命令的旧条目按通用方式停止，两项均默认关闭强制结束。原文件哈希未变。追加授权的忽略信号探针，强制结束后重新启动管理端，仍可查到 `forced` 和退出码 1。
-- 在新的 ZIP 解压目录用 `examples/services.toml` 同时运行 Redis、MySQL 和 UTC 任务。Redis 通过原生预设生成 RDB 并重启。MySQL 仍用 PowerShell 7 自定义命令，核对 SQL 健康结果、任务执行历史和最终停机。全程只使用隔离副本。
-- 本机现有 `out` 清单哈希在更新前后一致。ZIP 仅含白名单中的 17 个程序、文档、示例及许可文件，解压后逐文件核对。原有系统 MySQL80 未接管。测试端口全部释放。
+以下脚本使用独立目录和端口，需提供可信程序副本。它们不属于常规回归。
 
-### 早期随包模板复验
+```powershell
+.\tests\windows-stop-evidence.ps1 -TestRedis 'C:\tools\redis\redis-server.exe'
+.\tests\test-minio.ps1 -Server 'C:\tools\minio\minio.exe' -Client 'C:\tools\minio\mc.exe'
+py -3 -I tests/test-qdrant.py C:\tools\qdrant\qdrant.exe
+```
 
-优化版在独立解压目录中同时运行 Redis 5.0.14.1、MySQL 8.0.11 和每 30 秒触发的 UTC 任务。第一次发现模板中相对的 `--tmpdir=./tmp` 导致 InnoDB 创建临时文件失败。改为用 `${OXMGR_DESKTOP_DIR}` 展开程序根目录、数据和临时目录，按本机实际路径指定 PowerShell 7 后复测通过。核对了 SQL 健康结果、定时任务历史、Redis 重启保存和全部正常停机。端口 13306、16379 和测试管理端口均已释放。只使用新建的测试数据。
+MinIO 单机曾通过原生工具停机与读回，正常启动信息也会写入 `stderr`。Qdrant 1.21.0 已提交的数据能读回，但 Windows Ctrl+C 可能中断在途请求。两者尚未完成桌面集成验收。
 
 ## 更新检测
 
-此前单独执行的 `desktop::updates::tests::live_release_check` 使用测试版本 `0.0.1` 请求 GitHub 正式发行接口，返回 `v0.1.0`。单测覆盖语义版本、草稿和预发布过滤及 24 小时间隔。常规窗口回归使用固定响应。网络失败静默处理，不下载不安装。默认浏览器打开页面和新版正式发行的完整体验仍需人工复测。
+常规测试使用固定响应。联网用例 `desktop::updates::tests::live_release_check` 单独执行，曾从 GitHub 读取正式版 v0.1.0。仍需人工验证默认浏览器打开页面。
 
-## 历史独立验证
+## 未覆盖范围
 
-以下记录用于说明技术边界。MySQL 与 PostgreSQL 的原生工具实验见[数据库说明](database-shutdown.md)。旧 Demo 的详细验证记录可查阅[迁移前文档](https://github.com/CV12138/OxMgr-desktop/blob/b041ef4/docs/verification.md)。
-
-## MinIO
-
-2026-12-27 在 Windows x64 上使用 MinIO `RELEASE.2024-09-22T00-33-43Z` 和 [mc `RELEASE.2025-08-13T08-35-41Z`](https://github.com/minio/mc/releases/tag/RELEASE.2025-08-13T08-35-41Z) 进行单机隔离测试。使用 PowerShell 7.2 以上版本和已核验来源的本机程序，在源码根目录运行。
-
-```powershell
-.\scripts\test-minio.ps1 -Server 'C:\tools\minio\minio.exe' -Client 'C:\tools\minio\mc.exe'
-```
-
-脚本将两个 EXE 复制到全新的 `.lab` 子目录。测试使用随机凭据、临时别名、独立配置和数据目录，预留 39000 和 39001 两个端口，禁用浏览器控制台。该版本的 API 同时监听 `127.0.0.1` 和 `::1`。执行客户端操作前核对进程路径、端口和 PID。
-
-1. 写入 1 MiB 随机对象。用错误口令请求停机，客户端报告认证错误，原进程仍可查询对象。
-2. 正确认证后执行 `mc admin service stop oxprobe`，进程退出码为 0，端口释放。
-3. 同一数据目录重新启动，下载对象，SHA-256 与原文件一致。再次原生停机，退出码为 0，端口释放。
-
-两轮服务端正常日志都写入 `stderr`，`stdout` 为空。此结论仅适用于上述单机、无并发写入场景。未测试集群、活跃上传或停机超时。尚未通过 Rust 候选版的通用命令链路验收。
-
-## Qdrant
-
-2026-12-27 在 Windows x64 使用 [Qdrant v1.21.0](https://github.com/qdrant/qdrant/releases/tag/v1.21.0) 的 MSVC 构建和 Python 3.14 标准库验证。在源码根目录运行下列命令，传入已核验来源的服务端 EXE。
-
-```powershell
-py -3 -I scripts/test-qdrant.py C:\tools\qdrant\qdrant.exe
-```
-
-脚本创建全新的 `.lab` 子目录和隐藏的独立控制台，禁用集群与遥测，核对回环端口 39333 和 39334 的归属。写入四维向量和中文载荷并等待提交，核对记录。只有目标进程和辅助进程独占该控制台时才发送 Ctrl+C。再次启动后读回同一条记录。两轮退出码均为 0，端口释放，向量、ID 和载荷一致。
-
-**暂未通过安全停机验收。** 两次都记录 `SIGINT received; starting forced shutdown`。[Qdrant HTTP 入口](https://github.com/qdrant/qdrant/blob/v1.21.0/src/actix/mod.rs)使用 Actix 默认信号处理。[actix-server 2.7.0](https://docs.rs/crate/actix-server/2.7.0/source/src/signals.rs) 在 Windows 下将 Ctrl+C 映射为 `OsInt`，对应 `graceful: false`。这说明 HTTP 层不会等待所有在途请求完成。读取成功仅覆盖已确认的写入和空闲关机。应用仍需先停止接收请求并确认所有写入已完成，桌面版尚无此保障。
-
-## 为什么保存配置不会启动服务
-
-以下结果在 Windows x64 上使用独立的 OxMgr 0.7.0 实例及两个测试进程验证。
-
-| 操作 | 观察结果 |
-| --- | --- |
-| `validate` 校验配置 | 未创建服务进程 |
-| `apply --only probe` | 只启动所选服务 |
-| 对所有条目执行 `apply` | 新服务启动，配置不变的运行项保留原进程 |
-| 对已停止的服务再次执行 `apply` | 重新启动，保留原登记 |
-| 修改环境变量后执行 `apply` | 旧登记被替换，启动新进程 |
-| 从文件移除某项后执行不带 `--prune` 的 `apply` | 原登记与运行进程保留 |
-
-Rust 候选版直接通过类型化操作调用进程管理器。保存只更新文件，用户启动或重启时才使用指定条目的配置。桌面 CLI 不开放原版批量 `apply` 或 `--prune`。新配置预检通过后仍可能因新进程启动失败而造成停机，请先检查日志和 `oxfile.toml.bak`。
+以上结果只适用于本机隔离进程和测试数据。未接管真实数据库，未验证生产负载、活动事务、集群、其他版本、长期运行、休眠和时钟变化。原生文件对话框、固定版 WebView2 和多种 DPI 还需按[发布前清单](release-checklist.md)验证。

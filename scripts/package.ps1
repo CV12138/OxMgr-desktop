@@ -12,7 +12,7 @@ $bundle = New-Item -ItemType Directory -Path "$Stage\bundle"
 $files = [ordered]@{
     'OxMgrDesktop.exe' = $Binary
     'oxfile.toml' = "$root\examples\try.toml"
-    'README.md' = "$root\docs\rust-preview.md"
+    'README.md' = "$root\docs\usage.md"
     'configuration.md' = "$root\docs\configuration.md"
     'database-shutdown.md' = "$root\docs\database-shutdown.md"
     'examples/portable-demo.ps1' = "$root\examples\portable-demo.ps1"
@@ -51,7 +51,7 @@ foreach ($entry in $files.GetEnumerator()) {
     }
 }
 if ($Test) {
-    & "$PSScriptRoot\tests\candidate.ps1" -Directory $unpacked
+    & "$root\tests\candidate.ps1" -Directory $unpacked
 }
 $hash = (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant()
 Set-Content -LiteralPath "$archive.sha256" -Value "$hash  $zip" -Encoding ascii

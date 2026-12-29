@@ -215,7 +215,7 @@ function Test-RedisLifecycle {
     [IO.File]::WriteAllText($redisFile,$settings,$utf)
     $server = "$dir\redis-server.exe"
     Copy-Item -LiteralPath $redisExe,$redisCli -Destination $dir.FullName
-    Copy-Item -LiteralPath "$PSScriptRoot\..\..\examples\redis-stop.ps1" -Destination $dir.FullName
+    Copy-Item -LiteralPath "$PSScriptRoot\..\examples\redis-stop.ps1" -Destination $dir.FullName
     $powershell = (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe').Replace('\','/')
     $app = @{
         name='isolated-redis'

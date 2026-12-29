@@ -144,8 +144,36 @@ index 1554b9a..6e58509 100644
 +++ b/src/ipc.rs
 @@ -64,0 +65 @@ pub enum IpcRequest {
 +    Desktop { operation: crate::desktop::Operation },
+diff --git a/src/modules.rs b/src/modules.rs
+new file mode 100644
+index 0000000..ff43baf
+--- /dev/null
++++ b/src/modules.rs
+@@ -0,0 +1,22 @@
++mod bundle;
++mod cgroup;
++mod cli;
++mod commands;
++mod config;
++mod daemon;
++mod ecosystem;
++mod env_expand;
++mod errors;
++mod events;
++mod hash;
++mod history;
++mod ipc;
++mod js_config;
++mod logging;
++mod notify;
++mod oxfile;
++mod process;
++mod process_manager;
++mod schedule;
++mod storage;
++mod ui;
 diff --git a/src/oxfile.rs b/src/oxfile.rs
-index 0b5374a..2820a5e 100644
+index 0b5374a..77d525c 100644
 --- a/src/oxfile.rs
 +++ b/src/oxfile.rs
 @@ -411 +411,5 @@ pub fn load_with_profile(path: &Path, profile: Option<&str>) -> Result<Vec<Ecosy
@@ -155,6 +183,9 @@ index 0b5374a..2820a5e 100644
 +
 +pub(crate) fn parse_with_profile(path: &Path, payload: &str, profile: Option<&str>) -> Result<Vec<EcosystemProcessSpec>> {
 +    let parsed: Oxfile = toml::from_str(payload).context("failed to parse oxfile.toml")?;
+@@ -1225 +1229 @@ command = "node server.js"
+-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
++        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("upstream");
 diff --git a/src/process.rs b/src/process.rs
 index d1b079f..409bccb 100644
 --- a/src/process.rs

@@ -10,7 +10,7 @@ autobins = false
 
 [[bin]]
 name = "OxMgrDesktop"
-path = "upstream/src/main.rs"
+path = "src/main.rs"
 
 [features]
 verification = []

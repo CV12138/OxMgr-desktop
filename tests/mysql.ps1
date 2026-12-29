@@ -11,7 +11,7 @@ function Test-MySqlInstance([string]$Source) {
     }
     Get-ChildItem -LiteralPath "$Source\bin" -Filter '*.dll' -File | Copy-Item -Destination "$dir\bin"
     Copy-Item -LiteralPath "$Source\share" -Destination "$dir\share" -Recurse
-    Copy-Item -LiteralPath "$PSScriptRoot\..\..\examples\mysql-control.ps1" -Destination $dir
+    Copy-Item -LiteralPath "$PSScriptRoot\..\examples\mysql-control.ps1" -Destination $dir
     $homeDir = "$dir\home"
     $settings = @{
         APPDATA=$homeDir

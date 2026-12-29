@@ -13,12 +13,12 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\proof.ps1"
 . "$PSScriptRoot\timers.ps1"
 . "$PSScriptRoot\mysql.ps1"
-$root = (Resolve-Path "$PSScriptRoot\..\..").Path
+$root = (Resolve-Path "$PSScriptRoot\..").Path
 $run = New-Item -ItemType Directory -Path "$root\.lab\rust-验证 $([guid]::NewGuid().ToString('N'))"
 $exe = Join-Path $run.FullName 'OxMgrDesktop.exe'
 Copy-Item -LiteralPath $Binary -Destination $exe
 New-Item -ItemType File -Path "$run\verification.marker" | Out-Null
-& rustc --edition 2021 "$PSScriptRoot\probe.rs" -o "$run\probe.exe"
+& rustc --edition 2021 "$PSScriptRoot\fixtures\probe.rs" -o "$run\probe.exe"
 if ($LASTEXITCODE) {throw 'Could not compile the disposable service'}
 $utf = [Text.UTF8Encoding]::new($false)
 $control = 49930

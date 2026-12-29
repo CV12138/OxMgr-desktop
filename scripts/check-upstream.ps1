@@ -3,7 +3,7 @@ param([string]$Target)
 
 $ErrorActionPreference = 'Stop'
 $repo = 'Vladimir-Urik/OxMgr'
-$pin = Get-Content -LiteralPath "$PSScriptRoot\..\rust\upstream.json" -Raw | ConvertFrom-Json
+$pin = Get-Content -LiteralPath "$PSScriptRoot\..\upstream.json" -Raw | ConvertFrom-Json
 $api = "https://api.github.com/repos/$repo"
 $headers = @{ 'User-Agent' = 'OxMgr-Desktop-maintenance'; 'Accept' = 'application/vnd.github+json' }
 function Get-UpstreamData([string]$Path) {

@@ -2,7 +2,7 @@
 
 用一个中文 Windows 窗口管理本机开发服务。把已有的免安装程序、参数、工作目录和环境变量登记到 `oxfile.toml`，按需启动、重启、停止和看日志。无需 Docker、WSL、虚拟机或 Windows 服务注册。
 
-**当前开发线为 Rust，Windows x64 候选版尚未发布。** 核心基于 [OxMgr 0.7.0](https://github.com/Vladimir-Urik/OxMgr/tree/v0.7.0)，采用 Wry、Tao 和 WebView2。GitHub 上的 [v0.1.0](https://github.com/CV12138/OxMgr-desktop/releases/tag/v0.1.0) 是历史 C# Demo，保留旧代码和下载记录，已停止功能开发。
+**当前开发线为 Rust，Windows x64 候选版尚未发布。** 核心基于 [OxMgr 0.7.0](https://github.com/Vladimir-Urik/OxMgr/tree/v0.7.0)，采用 Wry、Tao 和 WebView2。GitHub 上的 [v0.1.0](https://github.com/CV12138/OxMgr-desktop/releases/tag/v0.1.0) 是历史 C# Demo，[源码备份](legacy/csharp/)不参与构建。
 
 ## 在另一台电脑上运行
 
@@ -20,7 +20,7 @@ pwsh -NoProfile -File .\build.ps1
 - 换机可复制 `release\OxMgr-Desktop-Candidate-win-x64.zip` 和同名 `.sha256` 文件。
 - 首次启动看到一条已停止的 `portable-demo`。点击「启动」，查看健康状态和日志，编辑环境变量后重启，再停止。该示例使用 Windows PowerShell 5.1，无需下载服务。只复制 EXE 会生成空清单。
 
-[试用指南](docs/rust-preview.md) · [服务配置](docs/configuration.md) · [MySQL 与 Redis 示例](docs/database-shutdown.md)
+[试用指南](docs/usage.md) · [服务配置](docs/configuration.md) · [MySQL 与 Redis 示例](docs/database-shutdown.md)
 
 ## 日常使用
 
@@ -38,9 +38,22 @@ pwsh -NoProfile -File .\build.ps1
 
 仅适合可信本机。配置和状态可能包含明文环境变量。请勿公开配置、缓存、状态、数据库文件、完整命令或原始日志。数据库示例仅面向隔离测试。真实数据库迁移需单独验收。
 
+## 开发目录
+
+仓库根目录就是 Rust 工程，`Cargo.toml` 指向 `src/main.rs`。首次使用 Cargo 或更新上游和面板后，先在根目录运行 `.\build.ps1 -PrepareOnly`。
+
+| 路径 | 内容 |
+| --- | --- |
+| [src/desktop](src/desktop/) | Windows 宿主、服务管理、配置和日志 |
+| [web](web/) | React 面板与桌面交互 |
+| [upstream.json](upstream.json) 和 [patches](patches/) | 固定的 OxMgr 版本和本地补丁 |
+| [tests](tests/) | WebView2、进程、数据库副本和打包验证 |
+| [examples](examples/) | 可编辑的服务配置和停机脚本示例 |
+| [scripts](scripts/) | 上游核对和 ZIP 打包 |
+
 ## 文档和反馈
 
-[开发路线](ROADMAP.md) · [验证记录](docs/verification.md) · [架构](docs/architecture.md) · [工程交接](docs/handoff.md) · [发布前检查](docs/release-checklist.md) · [更新记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
+[开发路线](ROADMAP.md) · [验证记录](docs/verification.md) · [架构与工程交接](docs/handoff.md) · [发布前检查](docs/release-checklist.md) · [更新记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
 
 欢迎通过 [GitHub Issues](https://github.com/CV12138/OxMgr-desktop/issues/new/choose) 提交脱敏后的复现步骤、Windows 版本、桌面与引擎版本。
 
