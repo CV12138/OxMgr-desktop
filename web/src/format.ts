@@ -1,8 +1,8 @@
 import type { ManagedProcess, ProcessStatus } from "./types";
 
-export const stopLabels = { generic: "通用停机", redis: "Redis 原生停机", custom: "自定义停止命令" };
+export const stopLabels = { generic: "通用停机", custom: "自定义停止命令" };
 export const stopResults = { normal: "正常停机", forced: "强制结束", interrupted: "控制台中断退出，未确认正常收尾" };
-export const interruptWarning = "未处理 Ctrl+C 的程序可能直接退出。数据库请优先选原生或自定义停机。";
+export const interruptWarning = "未处理 Ctrl+C 的程序可能直接退出。数据库建议配置自定义停止命令。";
 export const forceWarning = "正常停机失败或超时后可能强制结束进程，导致数据丢失。";
 
 export const LIVE_STATUSES: ProcessStatus[] = ["running", "restarting"];

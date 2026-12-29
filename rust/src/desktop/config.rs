@@ -36,8 +36,6 @@ pub struct App {
     #[serde(default)]
     desktop_stop_command: String,
     #[serde(default)]
-    stop_method: Option<lifecycle::Method>,
-    #[serde(default)]
     allow_force_kill: bool,
     #[serde(default)]
     desktop_port: Option<u16>,
@@ -218,16 +216,6 @@ impl Config {
                     .unwrap_or_default()
                     .trim()
                     .to_owned();
-                let requested = row
-                    .get("stop_method")
-                    .map(|item| match item.as_str() {
-                        Some("generic") => Ok(lifecycle::Method::Generic),
-                        Some("custom") => Ok(lifecycle::Method::Custom),
-                        Some("redis") => Ok(lifecycle::Method::Redis),
-                        _ => anyhow::bail!("无效停机方式，可选 generic、custom 或 redis"),
-                    })
-                    .transpose()?;
-                let method = lifecycle::Method::resolve(requested, &desktop_stop_command)?;
                 let allow_force_kill = row
                     .get("allow_force_kill")
                     .map(|item| {
@@ -239,14 +227,6 @@ impl Config {
                 if allow_force_kill {
                     spec.env
                         .insert(lifecycle::FORCE.to_owned(), "1".to_string());
-                }
-                if method == lifecycle::Method::Redis {
-                    ensure!(
-                        args.len() == 1 && !args[0].starts_with('-') && !args[0].is_empty(),
-                        "Redis 原生停机需要一个配置文件路径作为唯一启动参数"
-                    );
-                    spec.env
-                        .insert(lifecycle::REDIS.to_owned(), "1".to_string());
                 }
                 let desktop_port = row
                     .get("desktop_port")
@@ -262,6 +242,11 @@ impl Config {
                         .insert(lifecycle::PORT.to_owned(), port.to_string());
                 }
                 if !desktop_stop_command.is_empty() {
+                    ensure!(
+                        desktop_port.is_some()
+                            || !desktop_stop_command.contains("${OXMGR_SERVICE_PORT}"),
+                        "{name} 的停止命令使用端口变量，请填写本机 TCP 端口"
+                    );
                     ensure!(
                         !desktop_stop_command.contains(['\0', '\n', '\r']),
                         "停止命令只能填写一行"
@@ -331,7 +316,6 @@ impl Config {
                     max_restarts: Some(spec.max_restarts),
                     name,
                     desktop_stop_command,
-                    stop_method: Some(method),
                     allow_force_kill,
                     desktop_port,
                     schedule: spec.schedule.clone(),
@@ -497,10 +481,7 @@ impl Config {
                     row.remove(key);
                 }
             }
-            let method = lifecycle::Method::resolve(a.stop_method, &a.desktop_stop_command)?;
-            if prev.is_none_or(|p| p.stop_method != Some(method)) {
-                row["stop_method"] = value(method.label());
-            }
+            row.remove("stop_method");
             if prev.is_none_or(|p| p.allow_force_kill != a.allow_force_kill) {
                 row["allow_force_kill"] = value(a.allow_force_kill);
             }
@@ -611,7 +592,6 @@ mod tests {
             start_order: None,
             stop_timeout_secs: None,
             desktop_stop_command: String::new(),
-            stop_method: None,
             allow_force_kill: false,
             desktop_port: None,
             schedule: None,
@@ -693,14 +673,17 @@ mod tests {
 
     #[test]
     fn optional_stop_policy_roundtrip() -> Result<()> {
-        use lifecycle::Method;
+        use lifecycle::{Method, StopState};
         let dir = tempfile::tempdir()?;
         let path = dir.path().join(FILE);
         let raw = "version=1\n[[apps]]\nname='test'\ncommand='probe.exe'\n";
         fs::write(&path, raw)?;
         let old = Config::read(&path)?;
         let mut app = old.apps[0].clone();
-        assert_eq!(app.stop_method, Some(Method::Generic));
+        assert_eq!(
+            StopState::from_env(&old.specs[0].env).stop_method,
+            Method::Generic
+        );
         assert!(!app.allow_force_kill);
         app.allow_force_kill = true;
         app.stop_timeout_secs = Some(3);
@@ -708,22 +691,32 @@ mod tests {
         assert!(new.raw.contains("allow_force_kill = true"));
         assert_eq!(new.specs[0].env[lifecycle::FORCE], "1");
         app.allow_force_kill = false;
-        app.stop_method = Some(Method::Custom);
         app.desktop_stop_command = "./control.exe stop".into();
         let custom = new.edit(&path, "test", Some(&app))?;
-        assert_eq!(custom.apps[0].stop_method, Some(Method::Custom));
+        assert_eq!(
+            StopState::from_env(&custom.specs[0].env).stop_method,
+            Method::Custom
+        );
         assert!(!custom.specs[0].env.contains_key(lifecycle::FORCE));
+        assert!(!custom.raw.contains("stop_method"));
+        app.desktop_stop_command = "   ".into();
+        let cleared = custom.edit(&path, "test", Some(&app))?;
+        assert!(!cleared.raw.contains("desktop_stop_command"));
+        assert_eq!(
+            StopState::from_env(&cleared.specs[0].env).stop_method,
+            Method::Generic
+        );
         let legacy = Config::parse(
             &path,
             format!("{raw}desktop_stop_command='./control.exe'\n"),
         )?;
-        assert_eq!(legacy.apps[0].stop_method, Some(Method::Custom));
+        assert_eq!(
+            StopState::from_env(&legacy.specs[0].env).stop_method,
+            Method::Custom
+        );
         for bad in [
             "allow_force_kill='false'",
-            "stop_method='bad'",
-            "stop_method='custom'",
-            "stop_method='redis'",
-            "stop_method='generic'\ndesktop_stop_command='./x.exe'",
+            "desktop_stop_command='./control.exe -p ${OXMGR_SERVICE_PORT}'",
             "env={oxmgr_desktop_internal_force_v1='1'}",
         ] {
             assert!(
@@ -731,6 +724,27 @@ mod tests {
                 "{bad}"
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn stop_command_uses_explicit_service_port() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join(FILE);
+        fs::write(&path, "version=1\n")?;
+        let mut app = service();
+        app.desktop_stop_command = "./tool.exe --port ${OXMGR_SERVICE_PORT}".to_string();
+        let err = Config::read(&path)?
+            .edit(&path, "", Some(&app))
+            .err()
+            .context("accepted missing port")?;
+        assert!(err.to_string().contains("TCP 端口"));
+        assert_eq!(fs::read_to_string(&path)?, "version=1\n");
+        app.desktop_port = Some(31870);
+        let file = Config::read(&path)?.edit(&path, "", Some(&app))?;
+        assert_eq!(file.apps[0].desktop_stop_command, app.desktop_stop_command);
+        assert_eq!(lifecycle::port(&file.specs[0].env)?, app.desktop_port);
+        assert!(!file.raw.contains("stop_method"));
         Ok(())
     }
 

@@ -20,7 +20,7 @@
 | 默认 | 从固定上游还原源码、应用补丁、执行 `npm ci` 和 TypeScript 检查、打包面板、`cargo build --locked --release`、生成并回读 ZIP，更新本地候选目录。 |
 | `-PackageOnly` | 生成 ZIP 和校验文件，不写 `out`。推荐用于 CI 和日常回归。 |
 | `-Test` | 增加 Rust 格式、两种特性的 Clippy、定向单测、隐藏 WebView2 和独立进程测试、发行构建检查及 ZIP 解压运行。 |
-| `-TestRedis` | 自动启用 `-Test`。指定可信 Redis 5.0.14.1 EXE。复制程序，用随机口令、新配置和空目录运行。 |
+| `-TestRedis` | 自动启用 `-Test`。指定可信的 Windows Redis 5.0.14.1 `redis-server.exe`，同目录需有 `redis-cli.exe`。复制程序并使用新目录和独立配置，分别测试无口令和随机口令的回环实例。 |
 | `-TestMySQL` | 自动启用 `-Test`。指定可信 MySQL 8.0.11 根目录，包含 `bin` 和 `share`。只复制程序、DLL 和资源，独立初始化。 |
 | `-PrepareOnly` | 生成 `rust/upstream`、`rust/docs/examples` 和面板资源后返回，适合直接使用 Cargo 调试。 |
 | `-Upstream` | 指定本地上游 Git 仓库，必须包含 `rust/upstream.json` 对应的标签和提交。脚本使用 Git archive，不使用工作树改动。 |
@@ -48,7 +48,7 @@ cargo build --locked --features verification
 cargo test --locked --features verification --bin OxMgrDesktop -- desktop::updates::tests::live_release_check --ignored --exact --nocapture
 ```
 
-`-StopOnly` 验证窗口、控制台、授权强制、身份拒绝及定时和健康触发的停机，指定 `-TestRedis` 后再验证 Redis 原生和旧命令。`-PanelOnly` 在两个尺寸的真实 WebView2 里检查表单。上游命令实验见 [Windows 停机实测](windows-stop-evidence.md)。`-TimersOnly` 只运行健康检查及多种自动恢复条件的组合测试。完整计划任务和定时重启请运行无筛选的 `.\tests\integration.ps1`。联网检查单独执行，需要能访问 GitHub。不要在用户目录中运行测试或将 `verification` 特性打入试用包。
+`-StopOnly` 验证窗口、控制台、授权强制、身份拒绝及定时和健康触发的停机，指定 `-TestRedis` 后再验证 Redis 自定义停止命令，包括 `redis-cli.exe` 和 Windows PowerShell 5.1 示例脚本。`-PanelOnly` 在两个尺寸的真实 WebView2 里检查表单。上游命令实验见 [Windows 停机实测](windows-stop-evidence.md)。`-TimersOnly` 只运行健康检查及多种自动恢复条件的组合测试。完整计划任务和定时重启请运行无筛选的 `.\tests\integration.ps1`。联网检查单独执行，需要能访问 GitHub。不要在用户目录中运行测试或将 `verification` 特性打入试用包。
 
 ## CI 和维护
 

@@ -185,17 +185,19 @@ function Test-RedisReadback([int]$Port, [int]$ManagedId, [string]$Server, [strin
         $stream = $client.GetStream()
         $stream.ReadTimeout = 3000
         $reader = [IO.StreamReader]::new($stream)
-        $auth = $utf.GetBytes("AUTH $Password`r`n")
-        $stream.Write($auth,0,$auth.Length)
-        Assert-True ($reader.ReadLine() -eq '+OK') 'Isolated Redis AUTH failed'
+        if ($Password) {
+            $auth = $utf.GetBytes("AUTH $Password`r`n")
+            $stream.Write($auth,0,$auth.Length)
+            Assert-True ($reader.ReadLine() -eq '+OK') 'Isolated Redis AUTH failed'
+        }
         if ($Write) {
-            $set = $utf.GetBytes("SET native-test saved`r`n")
+            $set = $utf.GetBytes("SET shutdown-test saved`r`n")
             $stream.Write($set,0,$set.Length)
             Assert-True ($reader.ReadLine() -eq '+OK') 'Failed to set isolated Redis key'
         } else {
-            $read = $utf.GetBytes("GET native-test`r`n")
+            $read = $utf.GetBytes("GET shutdown-test`r`n")
             $stream.Write($read,0,$read.Length)
-            Assert-True ($reader.ReadLine() -eq '$5' -and $reader.ReadLine() -eq 'saved') 'Native shutdown did not preserve the isolated key'
+            Assert-True ($reader.ReadLine() -eq '$5' -and $reader.ReadLine() -eq 'saved') 'Redis shutdown did not preserve the isolated key'
         }
     } finally { $client.Dispose() }
 }
@@ -203,6 +205,8 @@ function Test-RedisReadback([int]$Port, [int]$ManagedId, [string]$Server, [strin
 function Test-RedisLifecycle {
     $redisExe = (Resolve-Path -LiteralPath $TestRedis).Path
     Assert-True ((Split-Path $redisExe -Leaf) -ieq 'redis-server.exe') 'Invalid test Redis binary'
+    $redisCli = Join-Path (Split-Path -Parent $redisExe) 'redis-cli.exe'
+    Assert-True (Test-Path -LiteralPath $redisCli -PathType Leaf) 'Place redis-cli.exe beside redis-server.exe'
     $dir = New-Item -ItemType Directory "$run\redis"
     $port = 38818
     $password = [guid]::NewGuid().ToString('N')
@@ -210,12 +214,15 @@ function Test-RedisLifecycle {
     $settings = "bind 127.0.0.1`nport $port`nrequirepass $password`ndir ./`ndbfilename isolated.rdb`nsave `"`"`n"
     [IO.File]::WriteAllText($redisFile,$settings,$utf)
     $server = "$dir\redis-server.exe"
-    Copy-Item -LiteralPath $redisExe -Destination $server
+    Copy-Item -LiteralPath $redisExe,$redisCli -Destination $dir.FullName
+    Copy-Item -LiteralPath "$PSScriptRoot\..\..\examples\redis-stop.ps1" -Destination $dir.FullName
+    $powershell = (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe').Replace('\','/')
     $app = @{
         name='isolated-redis'
-        stop_method='redis'
-        allow_force_kill=$true
-        stop_timeout_secs=15
+        desktop_port=$port
+        desktop_stop_command="'$powershell' -NoProfile -NonInteractive -File redis-stop.ps1 -Config redis.conf"
+        allow_force_kill=$false
+        stop_timeout_secs=45
         program=$server
         args='redis.conf'
         cwd=$dir.FullName
@@ -225,7 +232,7 @@ function Test-RedisLifecycle {
     $before = Invoke-Bridge 'load'
     $saved = Invoke-Bridge 'save' @{original='';revision=$before.revision;app=$app}
     $selected = (Invoke-Bridge 'load').apps | Where-Object name -eq $app.name
-    Assert-True ($selected.stop_method -eq 'redis' -and $selected.allow_force_kill -and !$selected.desktop_stop_command) 'Redis preset did not round-trip'
+    Assert-True ($selected.desktop_stop_command -eq $app.desktop_stop_command -and $selected.desktop_port -eq $port -and !$selected.allow_force_kill) 'Redis custom command did not round-trip'
     $occupied = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,$port)
     try {
         $occupied.Start()
@@ -242,55 +249,43 @@ function Test-RedisLifecycle {
     try {
         $foreign.Start()
         [IO.File]::WriteAllText($redisFile,$settings.Replace("port $port","port $($foreign.LocalEndpoint.Port)"),$utf)
-        Invoke-Client @('stop','isolated-redis') -Fail | Out-Null
-        Assert-True (!$foreign.Pending()) 'Wrong instance received a Redis connection'
+        $rejected = Invoke-Client @('stop','isolated-redis') -Fail
+        Assert-True ($rejected.Contains('78') -and !$foreign.Pending()) 'Port mismatch not rejected by stop script'
         Assert-RedisOwner $port $redisPid $server
         [IO.File]::WriteAllText($redisFile,$settings.Replace($password,'invalid'),$utf)
         $rejected = Invoke-Client @('stop','isolated-redis') -Fail
-        Assert-True ($rejected.Contains('认证') -and !$rejected.Contains($password) -and !$rejected.Contains('invalid')) 'Redis failed AUTH'
-        Assert-RedisOwner $port $redisPid $server
+        Assert-True ($rejected.Contains('78') -and !$rejected.Contains($password) -and !$rejected.Contains('invalid')) 'Bad password not rejected by stop script'
+        Test-RedisReadback $port $redisPid $server $password
     } finally {
         $foreign.Stop()
         [IO.File]::WriteAllText($redisFile,$settings,$utf)
     }
+    Write-Output 'PASS Redis port conflict, script veto for wrong port and wrong password, unchanged live PID and test key'
     $restarted = Invoke-Client @('restart','isolated-redis') | ConvertFrom-Json
-    Assert-True ($restarted.current.pid -ne $redisPid -and (Get-Item "$dir\isolated.rdb").Length -gt 0) 'Redis restart failed to save'
+    Assert-True ($restarted.stopResult -eq 'normal' -and $restarted.current.pid -ne $redisPid -and (Get-Item "$dir\isolated.rdb").Length -gt 0) 'Redis restart failed to save'
     Test-RedisReadback $port $restarted.current.pid $server $password
     Invoke-Client @('stop','isolated-redis') | Out-Null
     Assert-True (!(Get-Process -Id $restarted.current.pid -ErrorAction SilentlyContinue)) 'Redis still running'
-    Assert-True ((Get-Record 'isolated-redis').last_stop_method -eq 'normal') 'Native shutdown was not recorded as normal'
+    Assert-True ((Get-Record 'isolated-redis').last_stop_method -eq 'normal') 'Script shutdown was not recorded as normal'
     Assert-True (Test-Path "$dir\tmp") 'Missing local temp'
     $removed = Invoke-Bridge 'remove' @{name='isolated-redis';revision=$saved.revision}
-    Write-Output 'PASS native Redis, inferred port, connection owner, authenticated PING + INFO, protected wrong port and password with force enabled, SHUTDOWN SAVE, RDB readback'
-    $app.allow_force_kill = $false
+    Write-Output 'PASS authenticated Redis via Windows PowerShell stop script, SHUTDOWN SAVE, restart and RDB readback'
     $script:redisSettings = @{App=$app;Password=$password;Port=$port}
     $local = $app.Clone()
     $local.name = 'local-cache'
-    $local.desktop_port = $port
+    $local.desktop_stop_command = './redis/redis-cli.exe -h 127.0.0.1 -p ${OXMGR_SERVICE_PORT} SHUTDOWN SAVE'
     $local.args = 'local.conf'
     [IO.File]::WriteAllText("$dir\local.conf",$settings.Replace("requirepass $password`n",'').Replace('isolated.rdb','local.rdb'),$utf)
     $saved = Invoke-Bridge 'save' @{original='';revision=$removed.revision;app=$local}
     $started = Invoke-Client @('start',$local.name) | ConvertFrom-Json
-    Assert-RedisOwner $port $started.current.pid $server
+    Test-RedisReadback $port $started.current.pid $server '' -Write
+    $restarted = Invoke-Client @('restart',$local.name) | ConvertFrom-Json
+    Assert-True ($restarted.stopResult -eq 'normal' -and $restarted.current.pid -ne $started.current.pid -and (Get-Item "$dir\local.rdb").Length -gt 0) 'Redis CLI restart failed to save'
+    Test-RedisReadback $port $restarted.current.pid $server ''
     Invoke-Client @('stop',$local.name) | Out-Null
-    Assert-True ((Get-Record $local.name).last_stop_method -eq 'normal' -and (Get-Item "$dir\local.rdb").Length -gt 0) 'Unauthenticated loopback Redis did not save'
-    $removed = Invoke-Bridge 'remove' @{name=$local.name;revision=$saved.revision}
-    Write-Output 'PASS native loopback Redis with explicit matching port, no password and force disabled'
-    Copy-Item -LiteralPath "$PSScriptRoot\..\..\examples\redis-stop.ps1" -Destination "$dir\stop.ps1"
-    $pwsh = (Join-Path $PSHOME 'pwsh.exe').Replace('\','/')
-    $legacy = $app.Clone()
-    $legacy.Remove('stop_method')
-    $legacy.Remove('allow_force_kill')
-    $legacy.name = 'legacy-script'
-    $legacy.desktop_port = $port
-    $legacy.desktop_stop_command = "'$pwsh' -NoProfile -NonInteractive -File stop.ps1"
-    $saved = Invoke-Bridge 'save' @{original='';revision=$removed.revision;app=$legacy}
-    $legacyStart = Invoke-Client @('start',$legacy.name) | ConvertFrom-Json
-    Test-RedisReadback $port $legacyStart.current.pid $server $password
-    Invoke-Client @('stop',$legacy.name) | Out-Null
-    Assert-True (!(Get-Process -Id $legacyStart.current.pid -ErrorAction SilentlyContinue)) 'Legacy Redis script did not stop process'
-    Invoke-Bridge 'remove' @{name=$legacy.name;revision=$saved.revision} | Out-Null
-    Write-Output 'PASS legacy Redis custom script remains usable without stop_method'
+    Assert-True ((Get-Record $local.name).last_stop_method -eq 'normal' -and !(Get-Process -Id $restarted.current.pid -ErrorAction SilentlyContinue)) 'Redis CLI did not stop the managed process'
+    Invoke-Bridge 'remove' @{name=$local.name;revision=$saved.revision} | Out-Null
+    Write-Output 'PASS loopback Redis without password, redis-cli port placeholder, normal restart, RDB readback and stop'
 }
 
 function Test-Recovery {

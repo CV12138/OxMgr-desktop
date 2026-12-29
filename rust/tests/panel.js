@@ -22,12 +22,6 @@
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value").set.call(field, text);
     field.dispatchEvent(new Event("input", { bubbles: true }));
   };
-  const selectMethod = async value => {
-    const select = el("#stop-method");
-    select.value = value;
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-    await wait("选择停机方式", () => select.value === value && !!el("#stop-command") === (value === "custom"));
-  };
   const help = field => el('label[for="' + field + '"] + .field-help button');
   const verifyTip = async (trigger, expected) => {
     const tip = await wait("帮助内容 " + expected, () => {
@@ -48,8 +42,11 @@
         (innerHeight >= 730 && innerWidth >= 820 && scroll.scrollHeight > scroll.clientHeight + 1)) {
       throw new Error("默认表单布局越界 " + [innerWidth, innerHeight, scroll.scrollHeight, scroll.clientHeight].join("/"));
     }
-    if (el(".service-editor .hint") || el(".automation").open || el("#stop-method").value !== "generic" ||
-        el("#stop-command") || el("#allow-force-kill").checked || el("#allow-force-kill").getAttribute("role") !== "switch") {
+    const command = el("#stop-command");
+    if (el(".service-editor .hint") || el(".automation").open || el("#stop-method") ||
+        !command?.offsetWidth || command.required || command.value || !command.placeholder.includes("通用停机") ||
+        !el("#stop-warning").textContent.includes("Ctrl+C") || el("#allow-force-kill").checked ||
+        el("#allow-force-kill").getAttribute("role") !== "switch") {
       throw new Error("默认停机方式、强制结束开关或高级配置初始状态错误");
     }
     const name = help("name");
@@ -57,6 +54,11 @@
     await verifyTip(name, "英文字母");
     name.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
     await wait("移开关闭帮助", () => !el(".field-tooltip"));
+    const stop = help("stop-command");
+    stop.focus();
+    await verifyTip(stop, "${OXMGR_SERVICE_PID}");
+    stop.blur();
+    await wait("停止命令帮助失焦", () => !el(".field-tooltip"));
     const force = help("allow-force-kill");
     force.focus();
     if (document.activeElement !== force || force.tabIndex < 0) throw new Error("帮助按钮不能获得焦点");
@@ -150,10 +152,14 @@
       input("#name", "ui-probe");
       input("#program", "./probe.exe");
       input("#args", "serve");
-      await selectMethod("custom");
+      input("#stop-command", "stop.exe");
       await click("保存配置");
-      await wait("空命令校验", () => el(".service-editor [role=alert]")?.textContent.includes("请输入停止命令"));
-      input("#stop-command", "./probe.exe stop");
+      await wait("停止命令缺少目录", () => el(".service-editor [role=alert]")?.textContent.includes("目录"));
+      input("#stop-command", "./probe.exe stop ${OXMGR_SERVICE_PORT}");
+      await click("保存配置");
+      await wait("使用端口变量需要本机端口", () => el(".service-editor [role=alert]")?.textContent.includes("TCP 端口"));
+      input("#stop-command", "  ./probe.exe stop  ");
+      await wait("自定义命令风险提示", () => el("#stop-warning")?.textContent.includes("当前实例"));
       el(".automation summary").click();
       input("#cron-restart", "0 0 1 1 *");
       input("#health-command", "./probe.exe check");
@@ -189,7 +195,7 @@
       const probe = () => row("ui-probe");
       await wait("仅保存", () => probe()?.textContent.includes("已停止"));
       await click("编辑", probe);
-      if (el("#stop-timeout").value !== "2" || el("#stop-method").value !== "custom" ||
+      if (el("#stop-timeout").value !== "2" || el("#stop-method") ||
           el("#stop-command").value !== "./probe.exe stop" || el("#allow-force-kill").checked) {
         throw new Error("自定义停机、强制结束开关或等待时间未保存");
       }
@@ -199,6 +205,7 @@
       input("#port", "39337");
       el("#allow-force-kill").click();
       await wait("强制结束风险", () => el("#stop-warning")?.textContent.includes("数据丢失"));
+      if (!el("#stop-warning").textContent.includes("78")) throw new Error("自定义工具缺少身份核验失败保护提示");
       input("#stop-command", "./tools/stop.exe --local");
       if (el("#stop-timeout").value !== "2") throw new Error("停止等待时间未复制");
       input("#start-order", "10");
@@ -213,16 +220,23 @@
       if (el("#port").value !== "39337" || el("#stop-command").value !== "./tools/stop.exe --local") throw new Error("启停配置未保存");
       if (!el("#allow-force-kill").checked) throw new Error("强制结束开关未保存");
       el("#allow-force-kill").click();
-      await selectMethod("redis");
-      await wait("Redis 停机提示", () => el("#stop-warning")?.textContent.includes("127.0.0.1"));
-      input("#program", "./services/redis/redis-server.exe");
-      input("#args", "redis.conf");
+      input("#stop-command", "   ");
+      await wait("清空自定义停止命令", () => el("#stop-warning")?.textContent.includes("移除原自定义停止命令") &&
+        el("#stop-warning").textContent.includes("Ctrl+C"));
+      input("#port", "");
       input("#name", "copy-renamed");
       await click("保存配置");
-      await wait("改名", () => row("copy-renamed") && !row("ui-probe-copy"));
-      await click("编辑", () => row("copy-renamed"));
-      if (el("#stop-method").value !== "redis" || el("#allow-force-kill").checked ||
-          el("#stop-command") || el("#args").value !== "redis.conf") throw new Error("Redis 停机方式未保存");
+      const renamed = () => row("copy-renamed");
+      await wait("改名", () => renamed() && !row("ui-probe-copy"));
+      await click("启动", renamed);
+      await wait("通用停机副本运行", () => renamed()?.querySelector(".health.healthy"));
+      await click("停止", renamed);
+      await wait("通用停机确认", () => el('[role="alertdialog"]')?.textContent.includes("Ctrl+C"));
+      await click("停止", () => el('[role="alertdialog"]'));
+      await wait("通用停机副本停止", () => renamed()?.textContent.includes("已停止"));
+      await click("编辑", renamed);
+      if (el("#stop-method") || el("#allow-force-kill").checked || el("#stop-command").value ||
+          el("#port").value || !el("#stop-warning").textContent.includes("Ctrl+C")) throw new Error("清空命令后未恢复通用停机");
       await click("删除");
       await click("确认删除");
       await wait("删除", () => !row("copy-renamed"));
@@ -236,6 +250,7 @@
       await click("保存配置");
       await wait("待应用", () => probe()?.textContent.includes("重启后生效"));
       await click("重启", probe);
+      await wait("自定义停机确认", () => el('[role="alertdialog"]')?.textContent.includes("自定义停止命令"));
       await click("重启", () => el('[role="alertdialog"]'));
       await wait("已重启", () => probe()?.textContent.includes("运行中") && !probe()?.querySelector(".pending-change") && !el('[role="alertdialog"]'));
       await click("日志", probe);
@@ -276,7 +291,7 @@
       await click("暂停计划", () => el('[role="alertdialog"]'));
       await wait("暂停", () => job()?.querySelector(".pill")?.textContent.includes("暂停"));
       await click("编辑", job);
-      if (el("#schedule").value !== "*/5 * * * * *" || el("#stop-method").value !== "generic" || el("#allow-force-kill").checked) {
+      if (el("#schedule").value !== "*/5 * * * * *" || el("#stop-command").value || el("#allow-force-kill").checked) {
         throw new Error("任务计划或通用停机配置未保留");
       }
       await click("删除");

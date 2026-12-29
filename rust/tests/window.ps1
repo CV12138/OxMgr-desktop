@@ -76,14 +76,23 @@ try {
     $startup = [CandidateDesktop]::Launch($desktop,$exe,$dir,$false)
     $first = Get-Process -Id $startup[0]
     $null = $first.Handle
-    if ($first.Path -ne $exe) {throw 'Unexpected executable'}
+    $title = $null
+    $ready = $false
     for ($i=0; $i -lt 80 -and !$first.HasExited; $i++) {
-        if ((Test-Path "$dir\state\update-checked") -and (Test-Path "$dir\WebView2\EBWebView")) {break}
+        $first.Refresh()
+        $image = $first.Path
+        if ($image -and $image -ne $exe) {throw 'Unexpected executable'}
+        if ($image -eq $exe -and (Test-Path "$dir\state\update-checked") -and (Test-Path "$dir\WebView2\EBWebView")) {
+            $title = [CandidateDesktop]::Title($desk,$first.Id)
+            if ($title) {
+                $ready = $true
+                break
+            }
+        }
         Start-Sleep -Milliseconds 300
     }
-    $title = [CandidateDesktop]::Title($desk,$first.Id)
+    if (!$ready -or $first.HasExited) {throw "Window $($first.Id) is not ready in $dir"}
     Write-Output "$title PID $($first.Id)"
-    if ($first.HasExited -or !$title -or !(Test-Path "$dir\state\update-checked") -or !(Test-Path "$dir\WebView2\EBWebView")) {throw 'Window is not ready'}
     $ports=@(Get-CandidatePorts)
     if ($ports.Count -ne 2 -or $ports[0].OwningProcess -ne $ports[1].OwningProcess) {throw 'No verified daemon'}
     $owner=Get-Process -Id $ports[0].OwningProcess
@@ -93,10 +102,16 @@ try {
     if ($second[2] -ne 0) {throw 'Duplicate window remained or failed'}
     if ($first.HasExited -or (Get-CandidatePorts | Where-Object OwningProcess -ne $owner.Id)) {throw 'Lost first instance'}
     Write-Output "PASS no args, hidden desktop window, WebView2 data, update stamp, same-daemon duplicate launch"
+} catch {
+    Write-Warning "Window test failed at line $($_.InvocationInfo.ScriptLineNumber) in $dir. $($_.Exception.Message)"
+    throw
 } finally {
     if ($first -and !$first.HasExited -and $first.Path -eq $exe) {
-        [void][CandidateDesktop]::PostThreadMessage($startup[1],0x12,0,0)
-        if (!$first.WaitForExit(6000)) { Write-Warning "Window $($first.Id) still alive in $dir" }
+        for ($i=0; $i -lt 6 -and !$first.HasExited; $i++) {
+            [void][CandidateDesktop]::PostThreadMessage($startup[1],0x12,0,0)
+            if ($first.WaitForExit(1000)) {break}
+        }
+        if (!$first.HasExited) { Write-Warning "Window $($first.Id) still alive in $dir" }
     }
     $ports=@(Get-CandidatePorts)
     if ($ports.Count -eq 2 -and $ports[0].OwningProcess -eq $ports[1].OwningProcess) {

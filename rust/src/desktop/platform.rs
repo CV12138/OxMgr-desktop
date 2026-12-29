@@ -17,8 +17,7 @@ use windows_sys::Win32::{
         WAIT_OBJECT_0, WAIT_TIMEOUT,
     },
     NetworkManagement::IpHelper::{
-        GetExtendedTcpTable, MIB_TCPROW_OWNER_PID, MIB_TCP_STATE_ESTAB,
-        TCP_TABLE_OWNER_PID_CONNECTIONS, TCP_TABLE_OWNER_PID_LISTENER,
+        GetExtendedTcpTable, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
     },
     Networking::WinSock::AF_INET,
     System::Threading::*,
@@ -106,19 +105,6 @@ pub fn wait_window(handle: &OwnedHandle) -> bool {
 }
 
 pub fn owner(port: u16) -> Result<Option<u32>> {
-    tcp_owner(port, None)
-}
-
-pub fn connection_owner(port: u16, client_port: u16) -> Result<Option<u32>> {
-    tcp_owner(port, Some(client_port))
-}
-
-fn tcp_owner(port: u16, client_port: Option<u16>) -> Result<Option<u32>> {
-    let class = if client_port.is_some() {
-        TCP_TABLE_OWNER_PID_CONNECTIONS
-    } else {
-        TCP_TABLE_OWNER_PID_LISTENER
-    };
     let mut len = 0;
     let mut table = Vec::<u32>::new();
     for _ in 0..5 {
@@ -127,7 +113,16 @@ fn tcp_owner(port: u16, client_port: Option<u16>) -> Result<Option<u32>> {
         } else {
             table.as_mut_ptr().cast()
         };
-        let code = unsafe { GetExtendedTcpTable(addr, &mut len, 0, AF_INET.into(), class, 0) };
+        let code = unsafe {
+            GetExtendedTcpTable(
+                addr,
+                &mut len,
+                0,
+                AF_INET.into(),
+                TCP_TABLE_OWNER_PID_LISTENER,
+                0,
+            )
+        };
         if code == ERROR_INSUFFICIENT_BUFFER {
             table.resize((len as usize).div_ceil(4), 0);
             continue;
@@ -146,15 +141,6 @@ fn tcp_owner(port: u16, client_port: Option<u16>) -> Result<Option<u32>> {
         };
         let mut found = None;
         for row in rows {
-            if let Some(remote) = client_port {
-                if row.dwState != MIB_TCP_STATE_ESTAB as u32
-                    || row.dwLocalAddr != 0x0100007f
-                    || row.dwRemoteAddr != 0x0100007f
-                    || u16::from_be(row.dwRemotePort as u16) != remote
-                {
-                    continue;
-                }
-            }
             if matches!(row.dwLocalAddr, 0 | 0x0100007f)
                 && u16::from_be(row.dwLocalPort as u16) == port
             {

@@ -64,9 +64,6 @@ pub fn preflight(spec: &StartProcessSpec, current: Option<u32>) -> Result<()> {
         let tokens = shell_words::split(&check.command).context("健康检查命令格式错误")?;
         program_path(tokens.first().context("缺少健康检查程序")?).context("找不到健康检查程序")?;
     }
-    if let Some(redis) = lifecycle::redis_config(&spec.env, spec.cwd.as_deref(), &words[1..])? {
-        redis.check_port(current)?;
-    }
     if let Some(line) = spec.env.get(lifecycle::STOP) {
         lifecycle::helper(line)?;
     }
@@ -84,9 +81,6 @@ pub fn preflight(spec: &StartProcessSpec, current: Option<u32>) -> Result<()> {
 }
 
 pub fn before_spawn(p: &ManagedProcess) -> Result<PathBuf> {
-    if let Some(redis) = lifecycle::redis_config(&p.env, p.cwd.as_deref(), &p.args)? {
-        redis.check_port(None)?;
-    }
     if let Some(port) = lifecycle::port(&p.env)? {
         lifecycle::available(port, None)?;
     }
@@ -96,9 +90,6 @@ pub fn before_spawn(p: &ManagedProcess) -> Result<PathBuf> {
 pub async fn ready(p: &ManagedProcess) -> Result<()> {
     if p.is_job() {
         return Ok(());
-    }
-    if let Some(redis) = lifecycle::redis_config(&p.env, p.cwd.as_deref(), &p.args)? {
-        return redis.connect(p.pid.context("服务未启动")?, false).await;
     }
     if let Some(port) = lifecycle::port(&p.env)? {
         return lifecycle::ready(p.pid.context("服务未启动")?, port).await;

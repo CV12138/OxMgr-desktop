@@ -7,7 +7,6 @@ mod locations;
 mod logs;
 pub(crate) mod offline;
 pub(crate) mod platform;
-mod redis;
 mod updates;
 
 use crate::{

@@ -1,11 +1,10 @@
-import type { ManagedProcess, StopMethod } from "./types";
+import type { ManagedProcess } from "./types";
 
 export interface ServiceConfig {
   pending?: boolean;
   namespace?: string;
   start_order?: number | null;
   stop_timeout_secs?: number | null;
-  stop_method?: StopMethod;
   allow_force_kill?: boolean;
   desktop_stop_command?: string;
   desktop_port?: number | null;
@@ -22,10 +21,6 @@ export interface ServiceConfig {
   cwd: string;
   env: Record<string, string>;
   restart_policy: "never" | "always" | "on_failure";
-}
-
-export function stopMethod(app?: ServiceConfig): StopMethod {
-  return app?.stop_method ?? (app?.desktop_stop_command?.trim() ? "custom" : "generic");
 }
 
 export interface ConfigSnapshot {
@@ -135,7 +130,7 @@ export function mergedServices(live: ManagedProcess[], apps: ServiceConfig[]): M
     for (const item of items) {
       const app = configured.get(item.name);
       if (app && !item.pid && !["scheduled", "restarting"].includes(item.status)) {
-        item.stop_method = stopMethod(app);
+        item.stop_method = app.desktop_stop_command?.trim() ? "custom" : "generic";
         item.allow_force_kill = app.allow_force_kill ?? false;
         item.schedule = app.schedule;
         item.cron_restart = app.cron_restart ?? null;

@@ -69,9 +69,12 @@ table.procs { min-width: 700px; }
 .edit-pair, .edit-arguments, .edit-identity, .edit-lifecycle, .health-fields {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px;
 }
-.edit-identity, .edit-lifecycle { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) var(--edit-number-width); }
+.edit-identity { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) var(--edit-number-width); }
 .edit-arguments { grid-template-columns: minmax(0, 1fr) var(--edit-number-width); }
-.edit-lifecycle { border-top: 1px solid var(--line-strong); padding-top: 12px; margin-top: 2px; }
+.edit-lifecycle {
+  grid-template-columns: 178px minmax(0, 1fr) var(--edit-number-width);
+  border-top: 1px solid var(--line-strong); padding-top: 12px; margin-top: 2px;
+}
 .edit-body .field { min-width: 0; gap: 4px; }
 .edit-body .field label { font-size: 13px; }
 .field-label { display: flex; align-items: center; gap: 5px; }

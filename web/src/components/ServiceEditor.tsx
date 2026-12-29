@@ -1,10 +1,9 @@
 import { useRef, useState, type FormEvent } from "react";
-import { desktop, errorText, stopMethod, type ConfigSnapshot, type ServiceConfig } from "../desktop";
+import { desktop, errorText, type ConfigSnapshot, type ServiceConfig } from "../desktop";
 import { useModal } from "../useModal";
 import { CloseIcon } from "./Icons";
 import { FieldLabel } from "./FieldLabel";
-import { forceWarning, interruptWarning, stopLabels } from "../format";
-import type { StopMethod } from "../types";
+import { forceWarning, interruptWarning } from "../format";
 
 interface Props {
   initial?: ServiceConfig;
@@ -44,7 +43,6 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
   const [group, setGroup] = useState(initial?.namespace ?? "");
   const [order, setOrder] = useState(initial?.start_order?.toString() ?? "");
   const [stopTimeout, setStopTimeout] = useState(initial?.stop_timeout_secs?.toString() ?? "");
-  const [method, setMethod] = useState<StopMethod>(() => stopMethod(initial));
   const [force, setForce] = useState(initial?.allow_force_kill ?? false);
   const [stopCommand, setStopCommand] = useState(initial?.desktop_stop_command ?? "");
   const [port, setPort] = useState(initial?.desktop_port?.toString() ?? "");
@@ -63,7 +61,7 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
   const [copying, setCopying] = useState(false);
   const [removing, setRemoving] = useState(false);
   const locked = registered && !copying;
-  const redis = method === "redis";
+  const command = stopCommand.trim();
   const automation = [
     schedule.trim() && "定时任务",
     cron.trim() && "定时重启",
@@ -120,8 +118,6 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
     setBusy(true);
     setError("");
     try {
-      if (desktop.management && method === "custom" && !stopCommand.trim()) throw new Error("请输入停止命令或选择其他停机方式。");
-      if (desktop.management && redis && !args.trim()) throw new Error("Redis 原生停机需要在启动参数中指定配置文件。");
       if (desktop.management && schedule.trim() && (cron.trim() || health.trim())) setAdvanced(true);
       if (desktop.management && schedule.trim() && cron.trim()) throw new Error("定时任务和定时重启只能填写一项。");
       if (desktop.management && schedule.trim() && health.trim()) throw new Error("定时任务按退出码记录结果，不能配置持续健康检查。");
@@ -131,9 +127,8 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
           namespace: group.trim(),
           start_order: order === "" ? null : Number(order),
           stop_timeout_secs: stopTimeout === "" ? null : Number(stopTimeout),
-          stop_method: method,
           allow_force_kill: force,
-          desktop_stop_command: method === "custom" ? stopCommand.trim() : "",
+          desktop_stop_command: command,
           desktop_port: port === "" ? null : Number(port),
           schedule: schedule.trim() || null,
           cron_restart: cron.trim() || null,
@@ -170,12 +165,12 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
               <div className="field">
                 <FieldLabel field="name" help={locked ? "服务运行中，停止后可改名。" : "可用英文字母、数字、短横线和下划线。不要以短横线开头，不能使用 all 或纯数字。"}>服务名称</FieldLabel>
                 <input id="name" ref={nameField} value={name} onChange={e => setName(e.target.value)}
-                  required readOnly={locked} placeholder={redis ? "redis-local" : "api-local"} />
+                  required readOnly={locked} placeholder="api-local" />
               </div>
               {desktop.management && <>
                 <div className="field">
                   <label htmlFor="namespace">服务分组</label>
-                  <input id="namespace" value={group} onChange={e => setGroup(e.target.value)} placeholder={redis ? "存储" : "开发工具"} />
+                  <input id="namespace" value={group} onChange={e => setGroup(e.target.value)} placeholder="开发工具" />
                 </div>
                 <div className="field">
                   <FieldLabel field="start-order" help="数字越小越靠前，留空按文件顺序排列。">列表顺序</FieldLabel>
@@ -187,7 +182,7 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
             <div className="field">
               <FieldLabel field="program" help={"填写不带引号的 EXE 路径。相对路径从管理器目录开始，也可用 " + base + "/tools/app.exe。脚本需指定解释器。"}>程序路径</FieldLabel>
               <div className="edit-path">
-                <input id="program" ref={programField} value={program} required placeholder={redis ? "./services/redis/redis-server.exe" : "./services/api/server.exe"}
+                <input id="program" ref={programField} value={program} required placeholder="./services/api/server.exe"
                   onChange={e => setProgram(e.target.value)} />
                 <button type="button" className="btn" onClick={() => void pick("program")}>选择程序</button>
               </div>
@@ -195,19 +190,19 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
             <div className="field">
               <FieldLabel field="cwd" help="建议选择服务所在目录。相对工作目录从管理器目录开始，服务通常从工作目录解析参数中的相对路径。">工作目录</FieldLabel>
               <div className="edit-path">
-                <input id="cwd" value={cwd} onChange={e => setCwd(e.target.value)} placeholder={redis ? "./services/redis" : "./services/api"} />
+                <input id="cwd" value={cwd} onChange={e => setCwd(e.target.value)} placeholder="./services/api" />
                 <button type="button" className="btn" onClick={() => void pick("directory")}>选择目录</button>
               </div>
             </div>
             <div className="edit-arguments">
               <div className="field">
                 <FieldLabel field="args" help="路径用 /，含空格时加引号。脚本可用 powershell.exe 配合 -NoProfile -File 'D:/work/start.ps1'，或 cmd.exe 配合 /d /c start.cmd。">启动参数</FieldLabel>
-                <input id="args" value={args} onChange={e => setArgs(e.target.value)} placeholder={redis ? "redis.windows.conf" : "--port 8080"} />
+                <input id="args" value={args} onChange={e => setArgs(e.target.value)} placeholder="--port 8080" />
               </div>
               {desktop.management && <div className="field">
-                <FieldLabel field="port" help="可选，仅填由主进程直接监听的本机端口。用于检查占用、常驻服务就绪和停机时的归属。Redis 可从配置文件读取，手填时需与文件一致。">本机 TCP 端口</FieldLabel>
+                <FieldLabel field="port" help="可选，仅填由主进程直接监听的本机端口。用于检查占用、常驻服务就绪和停机时的归属。请与程序的实际监听配置保持一致。">本机 TCP 端口</FieldLabel>
                 <input id="port" type="number" min="1" max="65535" step="1" value={port}
-                  onChange={e => setPort(e.target.value)} placeholder={redis ? "6379" : "8080"} />
+                  onChange={e => setPort(e.target.value)} placeholder="8080" />
               </div>}
             </div>
             <div className="field">
@@ -231,12 +226,9 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
               </div>
               {desktop.management && <>
                 <div className="field">
-                  <FieldLabel field="stop-method" help="通用停机尝试关闭程序窗口或向独享控制台发送 Ctrl+C。Redis 使用原生保存停机，不需要脚本。自定义命令需自行核对目标。">停机方式</FieldLabel>
-                  <select id="stop-method" value={method} onChange={e => setMethod(e.target.value as StopMethod)}>
-                    <option value="generic">{stopLabels.generic}</option>
-                    <option value="redis">{stopLabels.redis}</option>
-                    <option value="custom">{stopLabels.custom}</option>
-                  </select>
+                  <FieldLabel field="stop-command" help="留空时尝试关闭程序窗口或向独享控制台发送 Ctrl+C。填写后只执行指定命令。请使用带目录的 EXE 路径，如 ./tools/stop.exe --pid ${OXMGR_SERVICE_PID}。设置端口后还可读取 OXMGR_SERVICE_PORT。不要把密码放在命令中。">自定义停止命令（可选）</FieldLabel>
+                  <input id="stop-command" value={stopCommand} onChange={e => setStopCommand(e.target.value)}
+                    aria-describedby="stop-warning" placeholder="留空使用通用停机" />
                 </div>
                 <div className="field">
                   <FieldLabel field="stop-timeout" help="可填 1 至 60 秒，包含停机请求和等待进程退出的时间。留空继承默认值，未设时为 5 秒。">停止等待（秒）</FieldLabel>
@@ -246,11 +238,6 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
               </>}
             </div>
             {desktop.management && <>
-              {method === "custom" && <div className="field">
-                <FieldLabel field="stop-command" help="使用带目录的 EXE 路径。脚本需指定解释器。可读取 OXMGR_SERVICE_PID，设置端口后另有 OXMGR_SERVICE_PORT。目标不明时请让工具返回 78 以禁止强制结束。不要把密码放在命令中。">自定义停止命令</FieldLabel>
-                <input id="stop-command" value={stopCommand} onChange={e => setStopCommand(e.target.value)}
-                  placeholder="./tools/stop.exe --pid ${OXMGR_SERVICE_PID}" />
-              </div>}
               <div className="edit-force">
                 <div className="field">
                   <input id="allow-force-kill" type="checkbox" role="switch" checked={force} aria-describedby="stop-warning"
@@ -259,10 +246,10 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
                 </div>
                 <div id="stop-warning" className="safety-note" role="status">
                   {force && <div>{forceWarning}</div>}
-                  {method === "generic" && interruptWarning}
-                  {redis && "启动参数只填一个配置文件，需设置 bind 127.0.0.1。停机前会保存数据。"}
-                  {method === "custom" && (force ? "请核对命令目标。工具无法核实实例时应返回 78，否则可能触发强制结束。" : "请核对命令指向当前实例，避免停止其他服务。")}
-                  {!copying && initial?.desktop_stop_command && method !== "custom" && "保存后将移除原自定义停止命令。"}
+                  {!command && !copying && initial?.desktop_stop_command && "保存后将移除原自定义停止命令。"}
+                  {!command ? interruptWarning : force
+                    ? "请核对命令目标。工具无法核实实例时应返回 78，否则可能触发强制结束。"
+                    : "请核对命令指向当前实例，避免停止其他服务。"}
                 </div>
               </div>
               <details className="automation" open={advanced} onToggle={e => setAdvanced(e.currentTarget.open)}

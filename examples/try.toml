@@ -6,7 +6,6 @@ namespace = "试用示例"
 command = "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -NonInteractive -File portable-demo.ps1 -Action run"
 cwd = "./examples"
 restart_policy = "never"
-stop_method = "custom"
 allow_force_kill = false
 desktop_stop_command = "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -NonInteractive -File portable-demo.ps1 -Action stop"
 stop_timeout_secs = 15
