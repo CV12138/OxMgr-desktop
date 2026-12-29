@@ -42,6 +42,10 @@ MySQL 8.0.11 的独立程序副本通过 `-DatabaseOnly -TestMySQL` 和完整回
 
 默认构建生成 `out/OxMgr-Desktop-Candidate` 和 `release/OxMgr-Desktop-Candidate-win-x64.zip`。优化版解压后使用 `portable-demo` 实测启停、重启、健康、日志和独立状态。`rust/tests/window.ps1` 在隔离桌面无参数启动该 ZIP 内的 EXE，标题、缓存、更新标记和重复打开通过。详见[工程交接](docs/handoff.md)。仍待用户试用、真实系统对话框、长时间运行和[发布前检查](docs/release-checklist.md)。没有新 Release。
 
+### 2026-12-29 随包模板复验
+
+优化版在独立解压目录中同时运行 Redis 5.0.14.1、MySQL 8.0.11 和每 30 秒触发的 UTC 任务。第一次发现模板中相对的 `--tmpdir=./tmp` 导致 InnoDB 创建临时文件失败。改为用 `${OXMGR_DESKTOP_DIR}` 展开程序根目录、数据和临时目录，按本机实际路径指定 PowerShell 7 后复测通过。核对了 SQL 健康结果、定时任务历史、Redis 重启保存和全部正常停机。端口 13306、16379 和测试管理端口均已释放。只使用新建的测试数据。
+
 ## 维护约定
 
 - 每完成一项，在同一组修改中勾选任务，补充验证步骤、结果和限制。已验证的原型和已发布的功能分别记录。
