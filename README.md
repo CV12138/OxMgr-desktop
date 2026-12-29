@@ -2,7 +2,7 @@
 
 用一个中文 Windows 窗口管理本机开发服务。把已有的免安装程序、参数、工作目录和环境变量登记到 `oxfile.toml`，按需启动、重启、停止和看日志。无需 Docker、WSL、虚拟机或 Windows 服务注册。
 
-**当前开发线为 Rust，Windows x64 候选版尚未发布。** 核心基于 [OxMgr 0.7.0](https://github.com/Vladimir-Urik/OxMgr/tree/v0.7.0)，采用 Wry、Tao 和 WebView2。GitHub 上的 [v0.1.0](https://github.com/CV12138/OxMgr-desktop/releases/tag/v0.1.0) 是历史 C# Demo，[源码备份](legacy/csharp/)不参与构建。
+**Windows x64 候选版尚未发布，可从源码构建。** 桌面版由 [CV12138](https://github.com/CV12138) 维护，使用 Rust、Wry、Tao 和 WebView2。核心和面板基于 [Vladimír Urík](https://github.com/Vladimir-Urik) 开发的 [OxMgr 0.7.0](https://github.com/Vladimir-Urik/OxMgr/tree/v0.7.0)。[查看贡献者](https://github.com/CV12138/OxMgr-desktop/graphs/contributors)
 
 ## 在另一台电脑上运行
 

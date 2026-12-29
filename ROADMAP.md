@@ -2,19 +2,19 @@
 
 [使用指南](docs/usage.md) · [开发指南](docs/development.md) · [验证范围](docs/verification.md) · [发布前检查](docs/release-checklist.md)
 
-目标是让 Windows 用户用一个免安装窗口管理本机开发服务。当前只开发 Rust 版，基于 OxMgr 0.7.0。Windows x64 候选包尚未发布。[v0.1.0](https://github.com/CV12138/OxMgr-desktop/releases/tag/v0.1.0) 是历史 C# Demo，源码备份位于 `legacy/csharp/`。
+目标是让 Windows 用户用一个免安装窗口管理本机开发服务。桌面版使用 Rust，基于 OxMgr 0.7.0。Windows x64 候选包尚未发布。
 
 ## 当前候选版
 
 - [x] 根目录为 Cargo 工程。单个 EXE 提供 Wry 和 Tao 桌面窗口、CLI 及管理端，复用 React 面板。
 - [x] [Git 上游同步](docs/upstream.md)。已将官方 v0.7.0 设为共同祖先，实测合并主分支和单独引入日志修复。两项实验均在独立工作树完成，候选版保留 v0.7.0 基线。
 - [x] 双击启动、重复打开、端口冲突保护和按范围退出。配置、状态、日志与 WebView2 缓存在程序目录，可使用相对路径和 `${OXMGR_DESKTOP_DIR}`。
-- [x] 纯源码离线编译与测试。Windows 全量单测 337 项通过，联网更新用例单独通过。验证步骤和结果见[上游迁移记录](docs/verification.md#上游迁移)。
+- [x] 纯源码离线编译与测试。Windows 全量单测 338 项通过，联网更新用例单独通过。验证步骤和结果见[上游迁移记录](docs/verification.md#上游迁移)。
 - [x] 服务增删改、复制、重命名、分组、排序、批量操作和待生效提示。保存只写配置，启动和重启按选中项应用。
 - [x] 合并查看标准输出和错误输出，支持筛选、清屏、导出和限制范围的日志清理。
 - [x] 通用停机、可选自定义命令、实例身份核验和实际退出确认。强制结束默认关闭，按服务授权。Redis 和 MySQL 通过[外部命令示例](docs/database-shutdown.md)验证。
 - [x] TCP 启动就绪、UTC 定时任务与历史、定时重启、持续健康检测、重启预算和停机失败保护。
-- [x] 更新检测仅查询正式发行版，支持语义化版本比较、每日限频、手动检查和可关闭的提示。网络异常静默处理，不自动下载或安装。
+- [x] 更新检测仅查询正式发行版，支持语义化版本比较、每日限频、手动检查和可关闭的提示。没有正式版时手动检查显示「暂无正式版」。网络异常静默处理，不自动下载或安装。
 - [x] Windows 本地构建、[纯源码编译、隔离测试和 ZIP 校验](docs/verification.md)。GitHub Actions 只做构建与验证。
 
 ## 发布前

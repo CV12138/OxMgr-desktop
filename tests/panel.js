@@ -147,6 +147,10 @@
         await click(label, () => el(".exit-overlay"));
         return;
       }
+      if (mode === "compact") {
+        await click("检查更新");
+        await wait("无发行版提示", () => button(document, "暂无正式版") && !el(".toast.update"));
+      }
       await click("添加服务");
       await verifyEditor();
       input("#name", "ui-probe");

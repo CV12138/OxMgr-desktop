@@ -20,7 +20,7 @@
 
 ## 换机后首次设置
 
-仅维护上游时需要远端。普通编译不需要。使用完整 Git 克隆。远端设置只存在本地，先执行 `git remote -v`。如果已经有 `upstream`，核对地址后跳过添加步骤。两个仓库都有 `v0.1.0`，桌面发行标签留在原位置，官方标签保存到 `refs/tags/upstream/`。
+仅维护上游时需要远端。普通编译不需要。使用完整 Git 克隆。远端设置只存在本地，先执行 `git remote -v`。如果已经有 `upstream`，核对地址后跳过添加步骤。为避免与桌面版发行标签重名，官方标签单独保存到 `refs/tags/upstream/`。
 
 ```powershell
 git remote add --no-tags upstream https://github.com/Vladimir-Urik/OxMgr.git

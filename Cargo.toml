@@ -17,6 +17,10 @@ repository = "https://github.com/Vladimir-Urik/OxMgr.git"
 name = "OxMgrDesktop"
 path = "src/main.rs"
 
+[[example]]
+name = "window-check"
+path = "tests/fixtures/window.rs"
+
 [features]
 verification = []
 
@@ -86,6 +90,7 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_System_StationsAndDesktops"] }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 serial_test = "4.0"
 

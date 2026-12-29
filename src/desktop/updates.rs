@@ -53,10 +53,7 @@ fn query(manual: bool) -> Result<Value> {
         return Ok(json!({"status":"skipped"}));
     }
     if cfg!(feature = "verification") {
-        return compare(
-            &json!({"draft":false,"prerelease":false,"tag_name":"v0.1.0"}),
-            env!("CARGO_PKG_VERSION"),
-        );
+        return Ok(json!({"status":"unpublished"}));
     }
     latest(env!("CARGO_PKG_VERSION"))
 }
@@ -67,11 +64,22 @@ fn latest(current: &str) -> Result<Value> {
         .max_redirects(0)
         .build()
         .into();
-    let mut response = agent
+    let response = agent
         .get(API)
         .header("User-Agent", "OxMgr-Desktop")
         .header("Accept", "application/vnd.github+json")
-        .call()?;
+        .call();
+    release_status(response, current)
+}
+
+fn release_status(
+    response: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    current: &str,
+) -> Result<Value> {
+    let mut response = match response {
+        Err(ureq::Error::StatusCode(404)) => return Ok(json!({"status":"unpublished"})),
+        result => result?,
+    };
     ensure!(response.status() == 200, "无法获取版本");
     let text = response
         .body_mut()
@@ -111,8 +119,21 @@ mod tests {
     #[ignore = "uses the public GitHub Releases API"]
     fn live_release_check() -> Result<()> {
         let result = latest("0.0.1")?;
-        assert_eq!(result["status"], "available");
-        println!("Latest stable release {}", result["version"]);
+        assert!(matches!(
+            result["status"].as_str(),
+            Some("available" | "current" | "unpublished")
+        ));
+        println!("Release check {result}");
+        Ok(())
+    }
+
+    #[test]
+    fn missing_release_is_distinct_from_a_request_failure() -> Result<()> {
+        let check = |code| release_status(Err(ureq::Error::StatusCode(code)), "0.1.0");
+        assert_eq!(check(404)?["status"], "unpublished");
+        for status in [403, 429, 500] {
+            assert!(check(status).is_err());
+        }
         Ok(())
     }
 

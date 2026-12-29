@@ -46,7 +46,7 @@ try {
     $env:CARGO_PROFILE_DEV_DEBUG = '0'
     if ($Test) {
         Invoke-Checked cargo @('fmt','--check')
-        Invoke-Checked cargo @('clippy','--locked','--bin','OxMgrDesktop','--','-D','warnings')
+        Invoke-Checked cargo @('clippy','--locked','--bin','OxMgrDesktop','--example','window-check','--','-D','warnings')
         Invoke-Checked cargo @('clippy','--locked','--features','verification','--bin','OxMgrDesktop','--','-D','warnings')
         $scratch = New-Item -ItemType Directory -Path "$lab\unit-$([guid]::NewGuid().ToString('N'))"
         $saved = @{}

@@ -1,6 +1,6 @@
 # 参与 OxMgr Desktop
 
-请先阅读[路线图](ROADMAP.md)、[开发指南](docs/development.md)和[工程交接](docs/handoff.md)。开发目标是 Windows x64 上的 Rust 桌面版。根目录为 Cargo 工程，`legacy/csharp/` 仅作备份。
+请先阅读[路线图](ROADMAP.md)、[开发指南](docs/development.md)和[工程交接](docs/handoff.md)。开发目标是 Windows x64 上的 Rust 桌面版。仓库根目录为 Cargo 工程。
 
 ## 反馈问题
 

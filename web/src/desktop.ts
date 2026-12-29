@@ -83,7 +83,7 @@ export const desktop = {
   forget: (revision: string, name: string, id: number) => call<ConfigSnapshot>("forget", { revision, name, id }),
   supportsUpdates: !!host && host.supportsUpdates !== false,
   checkUpdates: (manual: boolean) =>
-    call<{ status: "available" | "current" | "unavailable" | "skipped"; version?: string }>(
+    call<{ status: "available" | "current" | "unpublished" | "unavailable" | "skipped"; version?: string }>(
       manual ? "checkUpdatesNow" : "checkUpdates",
     ),
   openRelease: () => call<boolean>("openRelease"),

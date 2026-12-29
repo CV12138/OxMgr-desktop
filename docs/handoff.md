@@ -4,7 +4,7 @@
 
 ## 运行架构
 
-根目录是 Windows x64 Rust 工程，`src/main.rs` 是唯一的二进制入口。桌面版本来自 `Cargo.toml`，核心由同一清单的 `[package.metadata.oxmgr]` 记录来源，当前基线为 [OxMgr v0.7.0](https://github.com/Vladimir-Urik/OxMgr/tree/v0.7.0)。C# 源码和测试源码只在 `legacy/csharp/` 备份，Rust 构建、测试和分发均不依赖它们。
+根目录是 Windows x64 Rust 工程，`src/main.rs` 是产品的统一入口。桌面版本来自 `Cargo.toml`，核心由同一清单的 `[package.metadata.oxmgr]` 记录来源，当前基线为 [OxMgr v0.7.0](https://github.com/Vladimir-Urik/OxMgr/tree/v0.7.0)。
 
 1. 双击 EXE 时，Tao 管理窗口，Wry 通过 WebView2 打开同目录管理端的回环页面。重复启动激活已有窗口。CLI 与桌面共用守护进程。
 2. 桌面通过受限消息桥向 Rust 宿主发出请求。宿主校验来源，向管理端发送经过认证的 IPC 操作。HTTP 面板只读，日志和状态经 WebSocket 推送。

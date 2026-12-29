@@ -19,9 +19,11 @@ export function useUpdates() {
         setVersion(result.version);
         setOpenFailed(false);
         setLabel("");
+      } else if (result.status === "unpublished" || result.status === "current") {
+        setVersion("");
+        if (manual) setLabel(result.status === "unpublished" ? "暂无正式版" : "已是最新");
       } else if (manual) {
-        if (result.status === "current") setVersion("");
-        setLabel(result.status === "current" ? "已是最新" : "稍后重试");
+        setLabel("稍后重试");
       }
     } catch {
       if (manual) setLabel("稍后重试");
