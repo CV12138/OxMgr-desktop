@@ -15,7 +15,7 @@ interface Props {
 const labels = { start: "启动", stop: "停止", restart: "重启" };
 
 function eligible(p: ManagedProcess, action: Action) {
-  const active = !!p.pid || p.status === "running" || p.status === "restarting";
+  const active = !!p.pid || ["running", "restarting", "scheduled"].includes(p.status);
   if (action === "start") return p.configured && !active;
   return active && (p.configured || action === "stop");
 }

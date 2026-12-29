@@ -1,5 +1,5 @@
 use super::{lifecycle, platform::Process};
-use crate::process::{ManagedProcess, RestartPolicy, StartProcessSpec};
+use crate::process::{ManagedProcess, StartProcessSpec};
 use anyhow::{ensure, Context, Result};
 use std::{
     env, fs,
@@ -50,24 +50,19 @@ pub fn preflight(spec: &StartProcessSpec, current: Option<u32>) -> Result<()> {
     let exe = words.first().context("缺少程序")?;
     ensure!(
         !spec.cluster_mode
-            && spec.schedule.is_none()
             && !spec.watch
             && spec.cron_restart.is_none()
             && !spec.wait_ready
             && spec.health_check.is_none()
             && spec.resource_limits.is_none()
             && spec.start_delay_secs == 0,
-        "预览版仅支持按需启动的单进程服务，请移除自动调度、资源限制或健康检查"
+        "暂不支持集群、文件监控、等待就绪、延时启动和资源限制"
     );
     ensure!(spec.stop_timeout_secs <= 60, "停止超时不能超过 60 秒");
     program_path(exe)?;
     let cwd = spec.cwd.as_deref().unwrap_or(Path::new("."));
     ensure!(cwd.is_dir(), "工作目录不存在");
     if let Some(line) = spec.env.get(lifecycle::STOP) {
-        ensure!(
-            spec.restart_policy == RestartPolicy::Never,
-            "自定义停机仅支持重启策略为 never 的普通服务"
-        );
         lifecycle::helper(line)?;
     }
     if let Some(port) = lifecycle::port(&spec.env)? {

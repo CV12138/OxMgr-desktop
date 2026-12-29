@@ -43,6 +43,7 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
   const [stopTimeout, setStopTimeout] = useState(initial?.stop_timeout_secs?.toString() ?? "");
   const [stopCommand, setStopCommand] = useState(initial?.desktop_stop_command ?? "");
   const [port, setPort] = useState(initial?.desktop_port?.toString() ?? "");
+  const [schedule, setSchedule] = useState(initial?.schedule ?? "");
   const [policy, setPolicy] = useState<ServiceConfig["restart_policy"]>(initial?.restart_policy ?? "never");
   const [env, setEnv] = useState(() => envText(initial?.env ?? {}));
   const [error, setError] = useState("");
@@ -107,6 +108,7 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
           stop_timeout_secs: stopTimeout === "" ? null : Number(stopTimeout),
           desktop_stop_command: stopCommand.trim(),
           desktop_port: port === "" ? null : Number(port),
+          schedule: schedule.trim() || null,
         } : {}),
         restart_policy: policy, env: multiline && initial ? initial.env : parseEnv(env),
       });
@@ -141,7 +143,7 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
             <div className="field">
               <label htmlFor="policy">重启策略</label>
               <select id="policy" value={policy} onChange={(e) => setPolicy(e.target.value as ServiceConfig["restart_policy"])}>
-                <option value="never">从不自动重启</option>
+                <option value="never">退出后不自动重启</option>
                 <option value="on_failure">仅失败时重启</option>
                 <option value="always">总是重启</option>
               </select>
@@ -198,8 +200,19 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
               <label htmlFor="stop-command">自定义停止命令</label>
               <input id="stop-command" value={stopCommand} onChange={(e) => setStopCommand(e.target.value)}
                 placeholder="例如 ./tools/stop.exe --pid ${OXMGR_SERVICE_PID}" />
-              <span className="hint">{stopCommand.trim() ? "请核对目标实例。命令接收 OXMGR_SERVICE_PID 和已核验的 OXMGR_SERVICE_PORT。不要写入密码。选择从不自动重启。" : "留空后管理器无法停止运行中的程序，需要使用服务自身的工具正常停机。"}</span>
+              <span className="hint">{stopCommand.trim() ? "请核对目标实例。命令接收 OXMGR_SERVICE_PID 和已核验的 OXMGR_SERVICE_PORT。不要写入密码。" : "留空后管理器无法停止运行中的程序，需要使用服务自身的工具正常停机。"}</span>
             </div>
+          </>}
+          {desktop.management && <>
+            <div className="edit-pair">
+              <div className="field">
+                <label htmlFor="schedule">定时任务（UTC）</label>
+                <input id="schedule" value={schedule} onChange={e => setSchedule(e.target.value)}
+                  placeholder="例如 0 3 * * *" />
+                <span className="hint">留空为常驻服务。启用后等到计划时间执行，上次未结束会跳过。</span>
+              </div>
+            </div>
+            <span className="hint">Cron 支持五段（分 时 日 月 周）或六段（秒在首位）。采用 UTC 时间，管理器退出后需重新启用。</span>
           </>}
           <div className="field">
             <div className="edit-head">

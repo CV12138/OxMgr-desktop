@@ -92,7 +92,7 @@ function Row({
   onEdit: Props["onEdit"];
   onForget: Props["onForget"];
 }) {
-  const running = process.status === "running" || process.status === "restarting";
+  const running = process.status === "running" || process.status === "restarting" || process.status === "scheduled";
   const job = Boolean(process.schedule);
   const paused = job && process.desired_state === "stopped";
   const lastRun = process.job_runs?.at(-1);
@@ -123,7 +123,7 @@ function Row({
         </td>
         <td className="num">{process.pid ?? "-"}</td>
         <td className="num">
-          {job && !running ? (
+          {job && !process.pid ? (
             <span className="next-run" title="下次执行">
               {paused || !process.next_run_at ? "-" : relativeTime(process.next_run_at, nowSecs)}
             </span>
@@ -160,12 +160,12 @@ function Row({
               title={process.configured ? "使用已保存的配置" : "未在 oxfile.toml 中登记"}
               onClick={() => onAction(process, running ? "restart" : "start")}>
               {running ? <RestartIcon width={14} height={14} /> : <PlayIcon width={14} height={14} />}
-              {running ? "重启" : "启动"}
+              {job ? (running ? "重排计划" : "启用计划") : running ? "重启" : "启动"}
             </button>
             <button type="button" className="btn btn-sm btn-danger" disabled={busy || !running}
               onClick={() => onAction(process, "stop")}>
               <StopIcon width={12} height={12} />
-              停止
+              {job ? "暂停计划" : "停止"}
             </button>
             <button type="button" className="btn btn-sm" onClick={() => onOpen(process, "logs")}>
               <TerminalIcon width={14} height={14} />

@@ -157,9 +157,11 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
         void runAction(process, action);
         return;
       }
-      const verb = action === "start" ? "启动" : action === "stop" ? "停止" : "重启";
+      const verb = process.schedule
+        ? (action === "start" ? "启用计划" : action === "stop" ? "暂停计划" : "重排计划")
+        : action === "start" ? "启动" : action === "stop" ? "停止" : "重启";
       const warning = process.missingStop && action !== "stop"
-        ? "未配置停止命令。启动后管理器无法停止或重启该进程。请确认可以使用服务自身的工具正常停机。"
+        ? (process.schedule ? "未配置停止命令。执行期间请等待任务结束，再暂停计划。" : "未配置停止命令。启动后管理器无法停止或重启该进程。请确认可以使用服务自身的工具正常停机。")
         : "";
       setConfirm({
         title: verb + " " + process.name + "？",

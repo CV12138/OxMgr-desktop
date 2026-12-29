@@ -18,7 +18,7 @@ index c264d1f..e8bd935 100644
 +}
 +
 diff --git a/src/daemon.rs b/src/daemon.rs
-index ce12bd8..046fde0 100644
+index ce12bd8..1b408c6 100644
 --- a/src/daemon.rs
 +++ b/src/daemon.rs
 @@ -62,0 +63 @@ enum ManagerCommand {
@@ -38,6 +38,9 @@ index ce12bd8..046fde0 100644
 +                            let _ = event_tx.send(std::sync::Arc::new(BusEvent::daemon_shutdown()));
 +                            break;
 +                        }
+@@ -198 +204 @@ pub async fn run_foreground(config: AppConfig) -> Result<()> {
+-                if let Err(err) = manager.run_scheduled_restarts().await {
++                if let Err(err) = manager.run_timers().await {
 @@ -221,0 +228,4 @@ pub async fn run_foreground(config: AppConfig) -> Result<()> {
 +                if let Err(err) = crate::desktop::stop_for_signal(&mut manager).await {
 +                    warn!("停止失败，保留管理器 {err}");
@@ -106,7 +109,7 @@ index 0b5374a..2820a5e 100644
 +pub(crate) fn parse_with_profile(path: &Path, payload: &str, profile: Option<&str>) -> Result<Vec<EcosystemProcessSpec>> {
 +    let parsed: Oxfile = toml::from_str(payload).context("failed to parse oxfile.toml")?;
 diff --git a/src/process_manager.rs b/src/process_manager.rs
-index 98089f5..12f9d86 100644
+index 98089f5..c789446 100644
 --- a/src/process_manager.rs
 +++ b/src/process_manager.rs
 @@ -89 +89,2 @@ fn forward_log_pipe<R>(
@@ -120,15 +123,42 @@ index 98089f5..12f9d86 100644
 +            match reader.read_until(b'\n', &mut bytes).await {
 @@ -95,0 +97 @@ fn forward_log_pipe<R>(
 +                    let buffer = crate::desktop::decode_log(&bytes);
-@@ -193,0 +196 @@ pub struct ProcessManager {
+@@ -193,0 +196,2 @@ pub struct ProcessManager {
 +    children: HashMap<u32, crate::desktop::platform::Process>,
-@@ -249,0 +253 @@ impl ProcessManager {
++    pub(crate) activations: HashMap<String, String>,
+@@ -249,0 +254,2 @@ impl ProcessManager {
 +            children: HashMap::new(),
-@@ -570,2 +574 @@ impl ProcessManager {
++            activations: HashMap::new(),
+@@ -329,0 +336,5 @@ impl ProcessManager {
++            if process.desired_state == DesiredState::Stopped {
++                process.next_cron_restart = None;
++                process.next_run_at = None;
++                continue;
++            }
+@@ -363,3 +374 @@ impl ProcessManager {
+-        self.run_scheduled_restarts().await?;
+-        self.run_cron_restarts().await?;
+-        self.run_due_jobs().await?;
++        self.run_timers().await?;
+@@ -369 +378,7 @@ impl ProcessManager {
+-        self.run_watch_checks().await?;
++        self.run_watch_checks().await
++    }
++
++    pub(crate) async fn run_timers(&mut self) -> Result<()> {
++        self.run_scheduled_restarts().await?;
++        self.run_cron_restarts().await?;
++        self.run_due_jobs().await?;
+@@ -570,2 +585 @@ impl ProcessManager {
 -            let timeout = Duration::from_secs(process.stop_timeout_secs.max(1));
 -            terminate_pid(pid, process.stop_signal.as_deref(), timeout).await?;
 +            crate::desktop::adapter::stop(&process, pid, self.children.get(&pid)).await?;
-@@ -599,27 +602,3 @@ impl ProcessManager {
+@@ -574,0 +589,2 @@ impl ProcessManager {
++        process.next_run_at = None;
++        process.next_cron_restart = None;
+@@ -587,0 +604 @@ impl ProcessManager {
++        self.activations.remove(&name);
+@@ -599,27 +616,3 @@ impl ProcessManager {
 -        let mut stopped = Vec::with_capacity(names.len());
 -
 -        for name in &names {
@@ -159,16 +189,21 @@ index 98089f5..12f9d86 100644
 +        let mut stopped = Vec::new();
 +        for name in names {
 +            stopped.push(self.stop_process(&name).await?);
-@@ -627,2 +605,0 @@ impl ProcessManager {
+@@ -627,2 +619,0 @@ impl ProcessManager {
 -
 -        self.save()?;
-@@ -664,2 +641 @@ impl ProcessManager {
+@@ -664,2 +655,4 @@ impl ProcessManager {
 -            let timeout = Duration::from_secs(existing.stop_timeout_secs.max(1));
 -            terminate_pid(pid, existing.stop_signal.as_deref(), timeout).await?;
 +            crate::desktop::adapter::stop(&existing, pid, self.children.get(&pid)).await?;
-@@ -1081,0 +1058 @@ impl ProcessManager {
++        }
++        if existing.is_job() {
++            return self.register_job(existing);
+@@ -947,0 +941 @@ impl ProcessManager {
++        self.activations.remove(&name);
+@@ -1081,0 +1076 @@ impl ProcessManager {
 +        self.children.remove(&event.pid);
-@@ -1308,24 +1285,2 @@ impl ProcessManager {
+@@ -1308,24 +1303,2 @@ impl ProcessManager {
 -        let names: Vec<String> = self.processes.keys().cloned().collect();
 -        for name in names {
 -            if let Some(mut process) = self.processes.get(&name).cloned() {
@@ -195,16 +230,16 @@ index 98089f5..12f9d86 100644
 -        self.save()
 +        self.stop_all_processes().await?;
 +        Ok(())
-@@ -1405,0 +1361 @@ impl ProcessManager {
+@@ -1405,0 +1379 @@ impl ProcessManager {
 +        let program = crate::desktop::adapter::before_spawn(process)?;
-@@ -1412 +1368,2 @@ impl ProcessManager {
+@@ -1412 +1386,2 @@ impl ProcessManager {
 -        let mut command = Command::new(&spawn.program);
 +        let mut command = Command::new(program);
 +        command.creation_flags(0x08000000);
-@@ -1435 +1392 @@ impl ProcessManager {
+@@ -1435 +1410 @@ impl ProcessManager {
 -            command.envs(&process.env);
 +            command.envs(process.env.iter().filter(|(key, _)| !crate::desktop::lifecycle::reserved(key)));
-@@ -1471,19 +1428,4 @@ impl ProcessManager {
+@@ -1471,19 +1446,4 @@ impl ProcessManager {
 -        // Bind the child's process tree to a kill-on-close job object so no
 -        // descendant can outlive the managed process (or the daemon itself).
 -        // Failure degrades to taskkill-only cleanup rather than aborting the
@@ -228,10 +263,10 @@ index 98089f5..12f9d86 100644
 +            Ok(handle) => { self.children.insert(pid, handle); }
 +            Err(err) => warn!("无法保存进程句柄，拒绝对此实例执行停机命令 {err}"),
 +        }
-@@ -1549,2 +1490,0 @@ impl ProcessManager {
+@@ -1549,2 +1508,0 @@ impl ProcessManager {
 -        #[cfg(windows)]
 -        let survivor_grace = Duration::from_secs(process.stop_timeout_secs.max(1));
-@@ -1574,8 +1513,0 @@ impl ProcessManager {
+@@ -1574,8 +1531,0 @@ impl ProcessManager {
 -            // Sweep children that outlived the root (crash or partial
 -            // taskkill) before reporting the exit, so a restart never races
 -            // against leftovers still holding ports or files.
@@ -240,6 +275,27 @@ index 98089f5..12f9d86 100644
 -                job.reap_survivors(&event.name, survivor_grace).await;
 -            }
 -
+@@ -1768,10 +1718,10 @@ impl ProcessManager {
+-        let now_secs = now_epoch_secs();
+-        let cron_restarts = self
+-            .processes
+-            .values()
+-            .filter_map(|process| process.next_cron_restart)
+-            .filter(|&next_restart| next_restart >= now_secs)
+-            .map(|next_restart| {
+-                let secs_from_now = next_restart.saturating_sub(now_secs);
+-                TokioInstant::now() + Duration::from_secs(secs_from_now)
+-            });
++        let wall = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
++        let now = TokioInstant::now();
++        let cron_restarts = self.processes.values()
++            .filter(|p| p.desired_state == DesiredState::Running)
++            .flat_map(|p| {
++                let running = p.status == ProcessStatus::Running;
++                [p.next_run_at, p.next_cron_restart.filter(|_| running), p.next_health_check.filter(|_| running)]
++            })
++            .flatten()
++            .filter_map(|due| now.checked_add(Duration::from_secs(due).saturating_sub(wall)));
 diff --git a/src/process_manager/runtime.rs b/src/process_manager/runtime.rs
 index a7c1394..f175fbf 100644
 --- a/src/process_manager/runtime.rs

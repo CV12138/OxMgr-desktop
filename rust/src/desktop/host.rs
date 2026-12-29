@@ -47,12 +47,23 @@ struct Session {
 }
 
 impl Session {
+    fn owns(&self, run: &Run) -> bool {
+        self.owned.iter().any(|owned| {
+            run == owned
+                || (run.activation.is_some()
+                    && run.activation == owned.activation
+                    && run.id == owned.id
+                    && run.name == owned.name)
+        })
+    }
+
     fn track(&mut self, data: &Value) -> Result<()> {
         let previous: Option<Run> = serde_json::from_value(data["previous"].clone())?;
         let current: Option<Run> = serde_json::from_value(data["current"].clone())?;
-        let ours = previous.as_ref().is_none_or(|p| self.owned.contains(p));
+        let ours = previous.as_ref().is_none_or(|p| self.owns(p));
         self.owned.retain(|r| {
-            Some(r) != previous.as_ref() && current.as_ref().is_none_or(|c| c.name != r.name)
+            previous.as_ref().is_none_or(|p| p.name != r.name)
+                && current.as_ref().is_none_or(|c| c.name != r.name)
         });
         if let Some(run) = current.filter(|_| ours) {
             self.owned.push(run);
@@ -67,7 +78,7 @@ impl Session {
                     serde_json::from_value(call(cfg, Operation::Inspect {}).await?)?;
                 let owned = runs
                     .iter()
-                    .filter(|r| self.owned.contains(r))
+                    .filter(|r| self.owns(r))
                     .map(|r| r.name.clone())
                     .collect::<Vec<_>>();
                 let names = runs.iter().map(|r| r.name.clone()).collect::<Vec<_>>();
@@ -78,11 +89,7 @@ impl Session {
                 let expected = self.snapshot.take().context("请重新确认退出")?;
                 let stop = match req.payload["scope"].as_str() {
                     Some("all") => expected.clone(),
-                    Some("owned") => expected
-                        .iter()
-                        .filter(|r| self.owned.contains(r))
-                        .cloned()
-                        .collect(),
+                    Some("owned") => expected.iter().filter(|r| self.owns(r)).cloned().collect(),
                     _ => anyhow::bail!("无效的退出选项"),
                 };
                 call(cfg, Operation::Exit { expected, stop }).await

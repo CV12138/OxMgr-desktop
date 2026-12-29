@@ -151,6 +151,28 @@
       await click("删除");
       await click("确认删除");
       await wait("移除", () => !probe() && !el(".service-editor"));
+      await click("添加服务");
+      input("#name", "ui-job");
+      input("#program", "./probe.exe");
+      input("#args", "job 120");
+      input("#schedule", "*/3 * * * * *");
+      await click("保存配置");
+      const job = () => row("ui-job");
+      await click("启用计划", job);
+      await wait("无停止命令提示", () => el('[role="alertdialog"]')?.textContent.includes("未配置停止命令"));
+      await click("启用计划", () => el('[role="alertdialog"]'));
+      await wait("定时执行", () => job()?.textContent.includes("成功") && job()?.textContent.includes("已计划"));
+      window.dispatchEvent(new Event("ox-close"));
+      await wait("计划仍属本次窗口", () => el(".exit-overlay")?.textContent.includes("本次窗口启动了 ui-job"));
+      await click("取消", () => el(".exit-overlay"));
+      await click("暂停计划", job);
+      await click("暂停计划", () => el('[role="alertdialog"]'));
+      await wait("暂停", () => job()?.querySelector(".pill")?.textContent.includes("暂停"));
+      await click("编辑", job);
+      if (el("#schedule").value !== "*/3 * * * * *") throw new Error("任务计划未保留");
+      await click("删除");
+      await click("确认删除");
+      await wait("删除任务", () => !job() && !el(".service-editor"));
       report(true, "完成");
     } catch (error) {
       report(false, String(error.message));

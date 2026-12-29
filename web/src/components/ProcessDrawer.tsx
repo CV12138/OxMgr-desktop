@@ -38,7 +38,7 @@ interface Props {
 }
 
 export function ProcessDrawer({ process, tab, nowSecs, busy, followLogs, liveEvents, onTab, onAction, onClose }: Props) {
-  const running = process.status === "running" || process.status === "restarting";
+  const running = ["running", "restarting", "scheduled"].includes(process.status);
   const job = Boolean(process.schedule);
   const paused = job && process.desired_state === "stopped";
   const drawer = useRef<HTMLElement>(null);
@@ -131,10 +131,10 @@ export function ProcessDrawer({ process, tab, nowSecs, busy, followLogs, liveEve
           <div className="drawer-actions">
             <button type="button" className="btn btn-sm" disabled={busy || !process.configured}
               onClick={() => onAction(process, running ? "restart" : "start")}>
-              {running ? "重启" : "启动"}
+              {process.schedule ? (running ? "重排计划" : "启用计划") : running ? "重启" : "启动"}
             </button>
             <button type="button" className="btn btn-sm btn-danger" disabled={busy || !running} onClick={() => onAction(process, "stop")}>
-              停止
+              {process.schedule ? "暂停计划" : "停止"}
             </button>
             <button
               type="button"

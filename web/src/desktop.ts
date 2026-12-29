@@ -7,6 +7,7 @@ export interface ServiceConfig {
   stop_timeout_secs?: number | null;
   desktop_stop_command?: string;
   desktop_port?: number | null;
+  schedule?: string | null;
   name: string;
   program: string;
   args: string;
@@ -105,7 +106,7 @@ export function mergedServices(live: ManagedProcess[], apps: ServiceConfig[]): M
     if (entry && p.status === "stopped") {
       return { ...p, namespace, configured: true, command: entry.program, args: entry.args ? [entry.args] : [], cwd: entry.cwd };
     }
-    return { ...p, namespace, configured: !!entry, pending: !!entry?.pending && p.status === "running" };
+    return { ...p, namespace, configured: !!entry, pending: !!entry?.pending && ["running", "scheduled", "restarting"].includes(p.status) };
   });
   for (const [index, app] of apps.entries()) {
     if (names.has(app.name)) continue;
@@ -122,6 +123,7 @@ export function mergedServices(live: ManagedProcess[], apps: ServiceConfig[]): M
     for (const item of items) {
       const app = configured.get(item.name);
       item.missingStop = !!app && !app.desktop_stop_command;
+      if (app && !item.pid && item.status === "stopped") item.schedule = app.schedule;
     }
     const order = new Map(apps.map((app, index) => [app.name, app.start_order ?? index]));
     items.sort((a, b) => (order.get(a.name) ?? Infinity) - (order.get(b.name) ?? Infinity));

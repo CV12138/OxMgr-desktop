@@ -7,6 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\lifecycle.ps1"
 . "$PSScriptRoot\proof.ps1"
+. "$PSScriptRoot\timers.ps1"
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $run = New-Item -ItemType Directory -Path "$root\.lab\rust-验证 $([guid]::NewGuid().ToString('N'))"
 $exe = Join-Path $run.FullName 'OxMgrDesktop.exe'
@@ -116,6 +117,7 @@ try {
         Test-PortablePaths
         Test-CustomStop
         Test-StopProof
+        Test-Schedule
         Test-Batch
         Test-ExitScope
         if ($TestRedis) { Test-Recovery }

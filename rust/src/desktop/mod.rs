@@ -78,6 +78,8 @@ pub struct Run {
     id: u64,
     pid: Option<u32>,
     started: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    activation: Option<String>,
 }
 
 impl From<&ManagedProcess> for Run {
@@ -87,6 +89,7 @@ impl From<&ManagedProcess> for Run {
             id: p.id,
             pid: p.pid,
             started: p.last_started_at,
+            activation: None,
         }
     }
 }
@@ -136,12 +139,19 @@ pub enum Operation {
     },
 }
 
+fn tracked(manager: &ProcessManager, p: &ManagedProcess) -> Run {
+    Run {
+        activation: manager.activations.get(&p.name).cloned(),
+        ..Run::from(p)
+    }
+}
+
 fn running(manager: &ProcessManager) -> Vec<Run> {
     manager
         .list_processes()
         .iter()
         .filter(|p| active(p))
-        .map(Run::from)
+        .map(|p| tracked(manager, p))
         .collect()
 }
 
@@ -284,9 +294,19 @@ async fn execute(
             expected,
         } => {
             let existing = lookup(name);
-            let previous = existing.filter(|p| active(p)).map(Run::from);
-            if expected.is_some() {
-                ensure!(&previous == expected, "进程已变化，请核对后重试");
+            let previous = existing.filter(|p| active(p)).map(|p| tracked(manager, p));
+            if let Some(expected) = expected {
+                let current = previous.as_ref().context("服务已停止，请刷新")?;
+                ensure!(
+                    expected == current
+                        || (expected.activation.is_none()
+                            && *expected
+                                == Run {
+                                    activation: None,
+                                    ..current.clone()
+                                }),
+                    "进程已变化，请核对后重试"
+                );
             }
             if action == "stop" {
                 ensure!(previous.is_some(), "服务未运行，请刷新列表");
@@ -328,17 +348,27 @@ async fn execute(
                 }
                 manager.start_process(spec).await?
             };
+            let activation = format!(
+                "{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)?
+                    .as_nanos()
+            );
+            manager.activations.insert(name.clone(), activation);
             let readiness = adapter::ready(&process)
                 .await
                 .err()
                 .map(|e| format!("{e:#}"));
-            let verb = if action == "start" {
+            let verb = if process.is_job() {
+                "启用计划，等待下次执行"
+            } else if action == "start" {
                 "启动"
             } else {
                 "重启"
             };
             Ok(
-                json!({"message":format!("{name} 已{verb}。"),"previous":previous,"current":Run::from(&process),"readinessError":readiness}),
+                json!({"message":format!("{name} 已{verb}。"),"previous":previous,"current":tracked(manager,&process),"readinessError":readiness}),
             )
         }
     }

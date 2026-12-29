@@ -38,6 +38,8 @@ pub struct App {
     #[serde(default)]
     desktop_port: Option<u16>,
     #[serde(default)]
+    schedule: Option<String>,
+    #[serde(default)]
     pending: bool,
 }
 
@@ -207,10 +209,6 @@ impl Config {
                 }
                 if !desktop_stop_command.is_empty() {
                     ensure!(
-                        spec.restart_policy == RestartPolicy::Never,
-                        "自定义停止命令需要选择从不自动重启"
-                    );
-                    ensure!(
                         !desktop_stop_command.contains(['\0', '\n', '\r']),
                         "停止命令只能填写一行"
                     );
@@ -236,6 +234,7 @@ impl Config {
                     name,
                     desktop_stop_command,
                     desktop_port,
+                    schedule: spec.schedule.clone(),
                     stop_timeout_secs: stop_timeout_secs.map(|s| s as u64),
                     namespace: spec.namespace.clone().unwrap_or_default(),
                     start_order: row
@@ -340,6 +339,18 @@ impl Config {
                     row.remove("stop_timeout_secs");
                 }
             }
+            if prev.is_none_or(|p| p.schedule != a.schedule) {
+                if let Some(expr) = a
+                    .schedule
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                {
+                    row["schedule"] = value(expr);
+                } else {
+                    row.remove("schedule");
+                }
+            }
             if prev.is_none_or(|p| p.desktop_stop_command != a.desktop_stop_command) {
                 if a.desktop_stop_command.trim().is_empty() {
                     row.remove("desktop_stop_command");
@@ -437,6 +448,7 @@ mod tests {
             stop_timeout_secs: None,
             desktop_stop_command: String::new(),
             desktop_port: None,
+            schedule: None,
             pending: false,
         }
     }
@@ -523,9 +535,7 @@ mod tests {
             assert!(Config::read(&path)?.edit(&path, "", Some(&app)).is_err());
         }
         app.desktop_stop_command = "./bin/stop.exe".into();
-        app.restart_policy = RestartPolicy::Always;
-        assert!(Config::read(&path)?.edit(&path, "", Some(&app)).is_err());
-        app.restart_policy = RestartPolicy::Never;
+
         app.env.insert(lifecycle::STOP.to_lowercase(), "x".into());
         assert!(Config::read(&path)?.edit(&path, "", Some(&app)).is_err());
         assert_eq!(fs::read_to_string(path)?, raw);
