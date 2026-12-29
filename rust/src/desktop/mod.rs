@@ -237,11 +237,21 @@ async fn execute(
                     .context("已保存新名称，旧登记清理失败，请刷新")?;
             }
             let msg = if lookup(original).is_some_and(active) {
-                "已保存，运行中的服务未中断，重启后应用新配置。"
+                "已保存，当前进程和自动计划沿用原配置。手动重启或重排计划后生效。"
             } else {
                 "已保存到 oxfile.toml，服务未启动。"
             };
-            Ok(saved.snapshot(&manager.list_processes(), msg))
+            let inherited = saved
+                .apps
+                .iter()
+                .find(|v| v.name == app.name)
+                .is_some_and(|v| !v.same_automation(app));
+            let message = if inherited {
+                format!("{msg} 已继承 [defaults] 的计划或健康命令，请在启动前核对。")
+            } else {
+                msg.to_owned()
+            };
+            Ok(saved.snapshot(&manager.list_processes(), &message))
         }
         Operation::ClearLogs { expected } => {
             let record = lookup(&expected.name).context("登记已移除，请刷新")?;

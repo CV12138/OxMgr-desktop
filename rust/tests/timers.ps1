@@ -7,7 +7,8 @@ function Test-CronRestart {
     $app = @{
         name='rotate'
         program='./probe.exe'
-        args='serve'
+        args='serve 39339'
+        desktop_port=39339
         cwd='cron'
         env=@{}
         restart_policy='on_failure'
@@ -34,6 +35,7 @@ function Test-CronRestart {
     Wait-Condition 'successful cron restart' { (Get-Record 'rotate').restart_count -ge 1 }
     $new = Get-Record 'rotate'
     Assert-True ($new.pid -and $new.pid -ne $first -and !$new.last_error -and $new.next_cron_restart) 'Cron did not replace process'
+    Assert-True ((Get-NetTCPConnection -LocalPort 39339 -State Listen).OwningProcess -eq $new.pid) 'Wrong listener after automatic restart'
     Wait-Condition 'cron start log' { (Get-Content "$dir\events.txt") -contains "start $($new.pid)" }
     $events = @(Get-Content "$dir\events.txt")
     $ended = $events.IndexOf("exit $first")
@@ -51,18 +53,18 @@ function Test-Schedule {
     $app = @{
         name='periodic'
         program='./probe.exe'
-        args='job 1550'
+        args='job 2550'
         cwd='scheduled'
         env=@{}
         restart_policy='always'
-        schedule='* * * * * *'
+        schedule='*/2 * * * * *'
     }
     $cfg = Invoke-Bridge 'load'
     $app.schedule='bad schedule'
     Invoke-Bridge 'save' @{original='';revision=$cfg.revision;app=$app} -Fail | Out-Null
-    $app.schedule='* * * * * *'
+    $app.schedule='*/2 * * * * *'
     $cfg = Invoke-Bridge 'save' @{original='';revision=$cfg.revision;app=$app}
-    Start-Sleep -Milliseconds 1200
+    Start-Sleep -Milliseconds 2200
     Assert-True (!(Test-Path "$dir\events.txt")) 'Saved job started without activation'
     $job = Invoke-Client @('start','periodic') | ConvertFrom-Json
     Assert-True (!$job.current.pid) 'Scheduled job spawned immediately'
@@ -82,7 +84,7 @@ function Test-Schedule {
     for ($i=0; $i -lt $events.Count; $i+=2) {
         Assert-True ($events[$i].StartsWith('begin ') -and $events[$i+1] -eq $events[$i].Replace('begin ','end ')) 'Overlapping jobs'
     }
-    Start-Sleep -Milliseconds 1600
+    Start-Sleep -Milliseconds 2400
     Assert-True ((Get-Content "$dir\events.txt").Count -eq $events.Count) 'Paused job still running'
     $resumed = Invoke-Client @('start','periodic') | ConvertFrom-Json
     Assert-True (!$resumed.current.pid -and $resumed.current.id -eq $job.current.id) 'Resume launched immediately'
@@ -170,6 +172,21 @@ function Test-Health {
             Assert-True (@(Get-Content "$dir\events.txt" | Where-Object { $_ -eq "stop $old" }).Count -eq 1) 'Repeated stop after failure'
             Invoke-Client @('stop','watch') | Out-Null
         }
+        $app.cron_restart = '*/2 * * * * *'
+        Set-Content "$dir\stop.mode" 'error'
+        $cfg = Invoke-Bridge 'save' @{original='watch';revision=$cfg.revision;app=$app}
+        $old = (Invoke-Client @('start','watch') | ConvertFrom-Json).current.pid
+        Wait-Condition 'one failed attempt across triggers' { (Get-Record 'watch').last_error -like '*暂停自动重启*' }
+        Set-Content "$dir\stop.mode" 'ok'
+        Start-Sleep -Seconds 3
+        $paused = Get-Record 'watch'
+        Assert-True ($paused.pid -eq $old -and !$paused.next_cron_restart -and $paused.health_failures -gt 0) 'Health and cron failed to share pause'
+        Assert-True (@(Get-Content "$dir\events.txt" | Where-Object { $_ -eq "stop $old" }).Count -eq 1) 'Repeated helper after paused automation'
+        Set-Content "$dir\$old.stop" 'delayed'
+        Wait-Condition 'late exit while paused' { (Get-Record 'watch').status -eq 'stopped' }
+        Start-Sleep -Seconds 3
+        Assert-True (!(Get-Record 'watch').pid) 'Always restarted after late exit'
+        $app.Remove('cron_restart')
         Set-Content "$dir\health.mode" 'timeout'
         $app.health_timeout_secs = 8
         $cfg = Invoke-Bridge 'save' @{original='watch';revision=$cfg.revision;app=$app}

@@ -1,0 +1,29 @@
+version = 1
+
+[[apps]]
+name = "redis-lab"
+command = "./services/redis/redis-server.exe redis.conf"
+cwd = "./services/redis"
+restart_policy = "never"
+desktop_port = 16379
+desktop_stop_command = """'C:/Program Files/PowerShell/7/pwsh.exe' -NoProfile -NonInteractive -File '${OXMGR_DESKTOP_DIR}/examples/redis-stop.ps1' -Config redis.conf"""
+stop_timeout_secs = 45
+
+[[apps]]
+name = "mysql-lab"
+command = "./services/mysql/bin/mysqld.exe --no-defaults --basedir=. --datadir=./data --tmpdir=./tmp --secure-file-priv=NULL --port=13306 --bind-address=127.0.0.1 --mysqlx=0 --console"
+cwd = "./services/mysql"
+restart_policy = "never"
+desktop_stop_command = """'C:/Program Files/PowerShell/7/pwsh.exe' -NoProfile -NonInteractive -File '${OXMGR_DESKTOP_DIR}/examples/mysql-control.ps1' -Action stop -Port 13306"""
+stop_timeout_secs = 60
+health_cmd = """'C:/Program Files/PowerShell/7/pwsh.exe' -NoProfile -NonInteractive -File '${OXMGR_DESKTOP_DIR}/examples/mysql-control.ps1' -Action check -Port 13306"""
+health_interval_secs = 30
+health_timeout_secs = 15
+health_max_failures = 3
+max_restarts = 1
+
+[[apps]]
+name = "utc-job"
+command = "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -NonInteractive -Command Get-Date"
+schedule = "*/30 * * * * *"
+restart_policy = "never"

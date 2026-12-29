@@ -106,7 +106,7 @@ function Row({
       <tr className="row" onClick={() => onOpen(process, "details")}>
         <td>
           <div className="proc-name" title={process.name}>{process.name}{!process.configured && <small>仅运行记录</small>}</div>
-          {process.pending && <span className="pending-change" title="服务仍在使用之前的配置">重启后生效</span>}
+          {process.pending && <span className="pending-change" title="自动重启沿用原配置，手动重启或重排计划后生效">{job ? "重排后生效" : "手动重启后生效"}</span>}
           <div className="proc-cmd" title={commandLine(process)}>{commandLine(process)}</div>
         </td>
         <td>

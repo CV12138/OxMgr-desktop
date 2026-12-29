@@ -54,9 +54,9 @@ function Dialog({ dismiss }: { dismiss: () => void }) {
         : !state ? <p>正在核对运行状态…</p>
         : state.all.length === 0 ? <p>当前没有运行中的服务。退出管理器会同时关闭后台进程。</p>
         : <>
-          <p>正在运行的服务包括 {state.all.join("、")}。</p>
+          <p>运行中的服务和已启用的计划包括 {state.all.join("、")}。</p>
           {state.owned.length > 0 && <p>本次窗口启动了 {state.owned.join("、")}。</p>}
-          <p>仅关闭窗口会保留后台服务。{desktop.management ? "请核对停止命令指向对应实例。无法正常停机时管理器会保留运行。" : "停止服务会断开连接，部分程序可能被强制结束，请先保存数据。"}</p>
+          <p>仅关闭窗口会保留后台服务和计划。{desktop.management ? "请核对停止命令指向对应实例。无法正常停机时管理器会保留运行。" : "停止服务会断开连接，部分程序可能被强制结束，请先保存数据。"}</p>
         </>}
       <div className="dialog-actions">
         <button type="button" className="btn" disabled={busy} onClick={dismiss}>取消</button>

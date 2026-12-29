@@ -55,6 +55,14 @@ pub struct App {
     pending: bool,
 }
 
+impl App {
+    pub(super) fn same_automation(&self, other: &Self) -> bool {
+        self.schedule == other.schedule
+            && self.cron_restart == other.cron_restart
+            && self.health_cmd == other.health_cmd
+    }
+}
+
 pub struct Config {
     raw: String,
     doc: DocumentMut,
@@ -526,9 +534,7 @@ impl Config {
                 .find(|v| v.name == a.name)
                 .context("服务未保存")?;
             ensure!(
-                saved.schedule == a.schedule
-                    && saved.cron_restart == a.cron_restart
-                    && saved.health_cmd == a.health_cmd,
+                saved.same_automation(a),
                 "计划或健康命令继承自 [defaults]，请在 oxfile.toml 中调整默认值"
             );
         }

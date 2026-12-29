@@ -1,19 +1,15 @@
 # 参与 OxMgr Desktop
 
-欢迎在 [Issues](https://github.com/CV12138/OxMgr-desktop/issues/new/choose) 报告问题或提议新功能。描述服务类型、Windows 版本、窗口标题中的桌面版本、面板引擎版本、复现步骤和预期结果。截图、日志和命令示例请先移除私人路径、密码、环境变量值与令牌。
+请先阅读[路线图](ROADMAP.md)、[开发指南](docs/development.md)和[工程交接](docs/handoff.md)。开发目标是 Windows x64 上的 Rust 桌面版。旧的 C# Demo 和只读实验保留供追溯。
 
-## 修改前
+## 反馈问题
 
-1. 阅读[路线图](ROADMAP.md)，确认工作范围。涉及真实数据、升级或停止方式时，先说明风险和回退路径。
-2. 按[开发指南](docs/development.md)准备环境，使用单独目录和临时服务。从新建分支开始，尽量让每个提交只做一件事。
-3. 默认程序由 `src/` 和 `web/` 构建。Rust 原型保留在 `experiments/windows-rust/`，请复用同一份面板，不要将原型或个人配置放入发行包。
+在 [Issues](https://github.com/CV12138/OxMgr-desktop/issues/new/choose) 中写明系统、桌面及核心版本、复现步骤、期望和实际结果。请区分进程异常退出与程序使用标准错误输出。只附虚构路径和脱敏配置片段。不要上传数据库、凭据、运行目录、完整日志或 `.lab`。
 
-## 提交前
+## 修改和验证
 
-- 保持中文界面和现有控件风格。注释放在单独一行。命令和配置示例使用虚构路径。
-- 执行 `.\build.ps1 -PackageOnly -Test` 和 `git diff --check`。修改 Rust 实验、共享面板或引擎版本时，也请运行[架构验证](docs/architecture.md)。
-- 为新行为补上回归测试。修改服务生命周期时验证保存与启动分离、跨会话操作和正常停机。使用临时数据，避免接入日常运行的实例。
-- 在同一组修改中更新 [ROADMAP](ROADMAP.md)、[验证记录](docs/verification.md) 和 [CHANGELOG](CHANGELOG.md)。注明适用版本、实际测试条件和暂未覆盖的范围。
-- 提交前检查文件清单。只提交必要的源文件和脱敏样例，排除运行目录、测试目录、下载缓存、数据库文件和浏览器配置。
-
-桌面版新增代码采用 [MIT 许可证](LICENSE)，上游代码保留[原有署名](licenses/OxMgr.txt)。引入新依赖前请确认许可与分发要求，并同步更新[发布清单](docs/release-checklist.md)。
+1. 确定本次改动要验证的行为。接口或兼容性变更先说明迁移和回退影响。
+2. 新增逻辑优先放在 `rust/src/desktop`、`web/src` 或 `examples`。上游差异通过补丁维护。服务特定的停机逻辑放在脚本中。
+3. 只用自己创建的隔离测试进程、目录、端口和数据。不得接管开发者正在运行的服务。停机失败保留实例，不通过强杀让测试通过。
+4. 运行 `.\build.ps1 -Test -PackageOnly` 和 `git diff --check`。按涉及范围补充数据库隔离验证。同步更新 `ROADMAP.md`、验证记录和已知限制。
+5. 提交前检查暂存清单、隐私、许可和依赖变化。不要提交构建目录、配置、缓存、密钥或打包结果。正式发行需维护者单独授权。

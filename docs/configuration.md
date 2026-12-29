@@ -1,72 +1,72 @@
 # 服务配置指南
 
-[返回使用指南](../README.md) · [安装与功能验证](verification.md) · [数据库停机边界](database-shutdown.md)
+表单和文本编辑器共用 EXE 同目录下的 UTF-8 文件 `oxfile.toml`。保存不会启动服务。第一次可直接用 ZIP 内的 `portable-demo` 测试。手工登记时以 `version = 1` 开头，每个项目使用一个 `[[apps]]`。示例文件 `examples/services.toml` 的路径和端口需要按本机调整，复制单项时只复制对应的 `[[apps]]` 段。
 
-## 填写添加或编辑表单
+## 填写表单
 
-| 字段 | 填写方法 |
+| 字段 | 使用说明 |
 | --- | --- |
-| 服务名称 | 使用英文字母、数字、下划线或短横线。不能以短横线开头，不能是纯数字或 `all`。已在 OxMgr 登记的名称不可在表单中修改 |
-| 程序路径 | 选择 EXE，或填写能在 PATH 中找到的程序名。表单会处理程序路径的引号 |
-| 启动参数 | 只填写程序名之后的参数。建议用 `/` 写路径，含空格时用单引号包住，例如 `--config 'C:/My Services/demo.yaml'` |
-| 工作目录 | 选择实际存在的文件夹。服务通常以此为基准读取相对路径，建议每项填写绝对路径 |
-| 环境变量 | 每行一个 `KEY=VALUE`。变量名忽略大小写，字面量 `$` 按 OxMgr 规则写作 `$$` |
-| 重启策略 | 可选 `never`、`on_failure`、`always`。按需启动的本地服务建议保留表单默认值 `never` |
+| 名称 `name` | 英文字母、数字、下划线和短横线。不能以短横线开头，不接受纯数字、`all` 或仅大小写不同的重复名称。 |
+| 程序路径与启动参数 `command` | 表单分开填写，文件里合成一条命令。脚本要指定解释器。含空格的参数用单引号包裹。避免裸反斜杠，优先用 `/`。 |
+| 工作目录 `cwd` | 建议指向服务目录。相对路径从管理器目录解析。选择 EXE 时可自动填入父目录。 |
+| 环境变量 `env` | 表单每行一个 `KEY=value`，只按第一个等号拆分。文件用字符串键值表。变量从管理器环境展开，字面美元符可写 `$$`。`OXMGR_SERVICE_PID`、`OXMGR_SERVICE_PORT` 和内部控制字段由管理器保留。 |
+| 分组与排序 | `namespace` 和 `start_order` 用于列表组织，排序数字越小越靠前。 |
+| 退出策略 `restart_policy` | 新增表单默认 `never`。可选 `on_failure` 或 `always`。手写文件省略且没有默认值时，上游使用 `on_failure`。手动停止优先。 |
+| 停止命令 `desktop_stop_command` | 每个条目单独填写，首项须为带目录的 EXE 路径。例 `./tools/control.exe stop --pid ${OXMGR_SERVICE_PID}`。请核对命令会操作正确的实例。 |
+| 停止等待时间 `stop_timeout_secs` | 1 到 60 秒，默认 5 秒。包含启动辅助命令、等待其返回和等待服务进程实际退出。 |
+| 本机 TCP 端口 `desktop_port` | 可选。只适合主进程直接监听本机 IPv4 的情况。启动前查占用，常驻服务启动后最多等 10 秒，停机前再核实 PID。不会修改服务实际监听配置。 |
 
-用「使用独立临时目录」将 `TEMP`、`TMP` 指向工作目录下的 `tmp`，启动时会自动创建这个子目录。数据和日志路径仍由各服务自己的参数或配置决定。某些程序会额外写入用户目录。
+程序、停止工具和健康工具的相对 EXE 路径从管理器目录解析。单独的程序名可按系统 PATH 查找，停止工具需要显式目录。启动、停止和检测命令不自动经过 Shell，管道、重定向等需自行提供脚本。参数中的相对路径由目标程序在 `cwd` 下解析。用 `${OXMGR_DESKTOP_DIR}` 引用管理器目录，包含空格时仍按一个参数处理。
 
-运行脚本时请选择解释器，例如 `powershell.exe` 配合 `-NoProfile -File 'C:/services/demo/run.ps1'`，或 `cmd.exe` 配合 `/d /c start.cmd`。脚本应保持前台运行，等待子进程完成。脚本如果启动后台进程后立即退出，面板可能无法正确显示或停止实际服务。
+可在表单中使用独立临时目录，将 `TEMP` 和 `TMP` 指向工作目录下的 `tmp`。管理器会在启动前创建这个子目录。数据目录和服务自身的日志位置还需在对应配置或启动参数里指定。
 
-## 直接修改 oxfile.toml
+## 正常停机
 
-文件位于 `OxMgrDesktop.exe` 旁，使用 UTF-8。新文件只有 `version = 1`。每个服务对应一个 `[[apps]]`，程序和参数合并写在 `command` 中。以下示例使用虚构路径，请先准备服务程序和数据目录，再按本机情况调整。
+停止工具接收环境变量 `OXMGR_SERVICE_PID`，配置了端口时另有 `OXMGR_SERVICE_PORT`。停止参数支持 `${OXMGR_SERVICE_PID}` 和 `${OXMGR_SERVICE_PORT}` 占位符。健康工具可以读取相同的环境变量，端口值只代表配置，检测脚本需自行核实目标。
+
+允许使用原有固定目标命令。管理器会核对受管进程的启动句柄、程序路径和可选端口，但无法判断脚本内部选择了哪台服务器。请用原生工具核对目标，禁止把命令指向同端口的其他实例或任意同名进程。不要把密码放在命令参数里。
+
+手动、批量、窗口退出、健康恢复和定时重启都要求停止工具成功且原进程正常退出。返回 0 或端口消失都不足以判定成功。超时不会强杀受管服务，工具已经发出的请求可能稍后才完成。停机失败会暂停该常驻实例的自动重启，检测仍会继续。先确认服务现状，再手动停止或重启。
+
+## 定时任务、定时重启和持续检测
+
+以下两个项目可放在同一份文件中。`utc-job` 每 30 秒输出一次时间。`demo` 需配合包内的示例脚本使用，在 UTC 每日 04:00 尝试正常重启。示例脚本会在约 10 分钟后自行结束，试验定时重启时可临时改为 `*/30 * * * * *`。
 
 ```toml
 version = 1
 
 [[apps]]
-name = "Redis"
-command = "C:/services/Redis/redis-server.exe redis.windows.conf"
-cwd = "C:/services/Redis"
+name = "utc-job"
+command = "powershell.exe -NoProfile -NonInteractive -Command Get-Date"
+schedule = "*/30 * * * * *"
 restart_policy = "never"
 
 [[apps]]
-name = "MinIO"
-command = "C:/services/MinIO/minio.exe server ./data --address 127.0.0.1:9000 --console-address 127.0.0.1:9001"
-cwd = "C:/services/MinIO"
+name = "demo"
+command = "powershell.exe -NoProfile -NonInteractive -File portable-demo.ps1 -Action run"
+cwd = "./examples"
 restart_policy = "never"
-
-[apps.env]
-TEMP = "C:/services/MinIO/tmp"
-TMP = "C:/services/MinIO/tmp"
+desktop_stop_command = "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -NonInteractive -File portable-demo.ps1 -Action stop"
+stop_timeout_secs = 15
+cron_restart = "0 4 * * *"
+health_cmd = "powershell.exe -NoProfile -NonInteractive -File portable-demo.ps1 -Action check"
+health_interval_secs = 10
+health_timeout_secs = 5
+health_max_failures = 3
+max_restarts = 1
 ```
 
-- 保存文件后点击「刷新配置」。刷新和表单的「保存配置」都不会启动或重启进程。表单会校验配置、重新排版 TOML，并把上一版保留在 `oxfile.toml.bak`。打开表单后若文件另有修改，需刷新后重新编辑。
-- 表单只展示该服务单独设置的环境变量。手工配置的 `defaults` 仍由 OxMgr 合并。桌面版支持有名称的单实例常驻服务，暂不支持集群、多实例和定时任务。
-- 手工删除条目不会停止进程或清除 OxMgr 历史登记。已登记项可能仍在列表中，可查看日志或停止。桌面版不会主动执行 `apply --prune`。具体行为见[配置验证结果](verification.md)。
+- Cron 使用 UTC 五段「分 时 日 月 周」，六段在最前增加秒。北京时间每天 12:00 对应 `0 4 * * *`。界面会标注计划的时区和本地执行时间。
+- `schedule` 用于短任务。手动启用后等下次触发，上一轮未结束时跳过，不论成功失败都等待下一轮。列表和历史中可查看最近结果，保留最近 20 条运行记录。不能同时使用 `cron_restart` 或 `health_cmd`。
+- `cron_restart` 只作用于正在运行的常驻服务。它会先按当前运行配置正常停止，再启动。完全退出管理端后，服务和计划不会自行恢复。
+- `health_cmd` 仅常驻服务可用。退出码 0 清零连续失败，超时或非零计一次失败。默认间隔 30 秒、超时 5 秒、连续失败 3 次。每次完成后再安排下一次，不叠加检查。探测程序应只读、短时、直接退出，不要生成脱离管理的子进程。
+- 即使策略是 `never`，达到健康阈值也会尝试重启。`max_restarts` 默认 10，允许 0。健康恢复和意外退出会参考已重启计数，计划重启成功也增加该计数。达到上限后，再发生连续健康失败会尝试正常停机。手动重启重置计数。计划重启本身按时间触发。
+- 旧进程仍使用启动时的配置。表单修改在**手动重启、重排计划或下次启动**后生效。自动重启沿用已登记配置。已停止才能改名或删除，删除保留文件和日志。修改配置后重新登记可能产生新的编号和历史。
 
-### Redis
+`[defaults]` 可继承上游字段。请核实是否给新服务继承了计划或健康命令，需要移除时直接编辑默认值。桌面专用字段 `desktop_port` 与 `desktop_stop_command` 请写在各自的 `[[apps]]` 下。桌面端只管理有名称的单实例，不开放集群、文件监控、资源限制、`wait_ready` 和延时启动。`validate` 检查配置格式，程序是否存在、端口和工具是否可用会在实际操作中检查。
 
-请直接选择 `redis-server.exe`，只传一个配置文件路径，重启策略设为 `never`。Redis 配置需显式写入 `bind 127.0.0.1`。支持简单的 `requirepass`，请让密码留在私有的 Redis 配置中。暂不支持 `include`、`rename-command` 或带转义符的引号口令。
+## 日志与隐私
 
-桌面版启动时核对端口和 PID，按需认证并发送 `PING`。停止或重启时通过 `SHUTDOWN SAVE` 请求保存并退出。保存失败时不会自动强杀。请从桌面窗口操作，直接使用原网页面板或 CLI 可能跳过此流程。
+本地面板的 `stdout` 和 `stderr` 是两条输出通道。MinIO 等程序可能把启动信息写入 `stderr`，请结合进程状态、健康结果和日志内容判断。合并视图支持筛选、清屏和导出。清屏只影响视图。磁盘清理需要单独确认，仅适用于已停止服务的当前默认日志。
 
-### MinIO 和其他通用服务
-
-示例让 MinIO 在本机回环地址提供 API 和控制台，数据位于工作目录下的 `data`。请先按所用版本的说明设置私有凭据，避免使用默认密码。启动信息可能写入 `stderr`，可在「日志」里切换输出通道。判断是否正常可同时查看运行状态和本机控制台。
-
-通用停止操作可能强制结束整个进程树。MinIO 的[独立测试](verification.md#minio)验证了官方客户端 `mc admin service stop`，桌面按钮尚未调用它。对有数据的单机实例，先确认别名指向目标实例、停止写入、禁用自动重启，再使用对应版本支持的原生停机方式。该命令可能停止整个部署，切勿对共享或集群别名试用。MySQL 与 PostgreSQL 尚未集成原生停机流程，请勿通过脚本绕过限制。
-
-## 本地文件与管理端口
-
-| 相对路径 | 用途 |
-| --- | --- |
-| `oxfile.toml` 和 `oxfile.toml.bak` | 当前服务清单和上次通过表单保存前的副本 |
-| `state\` | 管理器状态、身份密钥、历史和临时文件 |
-| `state\logs\` | 服务输出和桌面诊断日志 `desktop.log` |
-| `WebView2\` | 当前副本的浏览器用户数据和缓存 |
-| `WebView2Runtime\` | 可选的 WebView2 固定版本 x64 运行库，优先于系统运行库 |
-
-桌面版只连接本目录同一进程提供的管理接口和面板。默认地址为 `127.0.0.1:47930` 和 `127.0.0.1:47931`。如有其他进程占用端口，先核对提示中的 PID 和路径。启用了 `OXMGR_DASHBOARD_USER` 或 `OXMGR_DASHBOARD_PASS` 的环境暂不支持，请保留原有安全设置，另选可信的本地环境运行。
-
-上次意外关机后，桌面版检查离线状态。发现待恢复的运行项时，先将原状态备份到 `state/state.json.before-desktop-时间`，再取消自动启动。若旧 PID 仍可能对应原程序，会提示先行检查。不要在后台管理器运行时直接修改 `state`。
+管理器运行时数据可能包含展开后的环境值、命令和敏感输出。请限制目录访问，勿上传 `oxfile.toml`、备份、`state`、`WebView2`、日志和凭据。数据库停机请阅读[专门说明](database-shutdown.md)。

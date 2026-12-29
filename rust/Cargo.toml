@@ -1,6 +1,6 @@
 [package]
 name = "oxmgr-desktop"
-version = "0.1.0+rust.preview"
+version = "0.1.0+rust.candidate"
 edition = "2021"
 authors = ["CV12138", "Vladimir-Urik"]
 license = "MIT"

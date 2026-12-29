@@ -2,6 +2,8 @@
 
 [开发路线](../ROADMAP.md) · [现有桌面版的构建与使用](development.md)
 
+本文保留 2026-12-26 选型实验。当前 Rust 候选版的行为、补丁和测试见[工程交接](handoff.md)。只读原型和早期 C# Demo 仅供追溯。
+
 ## 上游基线
 
 2026-12-26 核对 [OxMgr 发行记录](https://github.com/Vladimir-Urik/OxMgr/releases) 和完整 Git 历史。最新正式版仍是 [v0.7.0](https://github.com/Vladimir-Urik/OxMgr/tree/632b69dc184ab493f3a969bbae6c8e3b46c9beb9)。默认分支 `master` 当时在 [e384b10](https://github.com/Vladimir-Urik/OxMgr/compare/632b69dc184ab493f3a969bbae6c8e3b46c9beb9...e384b101cd9557c073de03156eb123368c7a4471)，领先 8 个提交。面板、配置、持久化和 IPC 源码均未变动。运行逻辑的变化在 [9a4a06c](https://github.com/Vladimir-Urik/OxMgr/commit/9a4a06c057c1f81b6e7b081656c7b47b99bcf48b)，进程退出时最多等待一秒，让日志管道读完尾部输出。新增的两个回归测试仅适用于 Unix。此改动不改变 MinIO 等程序自行选择的输出通道。
@@ -71,12 +73,9 @@ Tauri 只做了稳定版依赖解析与接口评估，没有测量 Tauri 的运�
 
 后续桌面内核采用 **固定上游版本的小范围 Rust Fork + Wry + Tao + 现有 React 面板**。同一 EXE 按参数运行 CLI、窗口或守护进程。桌面端可以直接使用类型化命令，进程的唯一管理者仍为守护进程。CLI 与桌面操作要经过相同的身份校验和服务适配规则。React 静态资源只构建一份，窗口调用本地桥，状态、历史和日志复用上游 HTTP 和 WebSocket。浏览器打开时不得获得桌面权限。
 
-**日常使用继续选择 v0.1.0。** `experiments/windows-rust` 保留只读实验。后续的[可操作预览版](rust-preview.md)已在 `rust/` 实现服务管理。正式切换前须验证以下条件。
+当前实现位于 `rust/`。桌面端管理服务的写入请求由守护进程串行处理，HTTP 面板限制为只读。Windows 通过创建时持有的进程句柄和可配置停止命令确认退出。健康命令异步运行，结果回到同一管理循环核对实例。服务差异放在 `examples/`，原 Redis 专用模块留在源码中，未参与编译。
 
-1. 新旧表单均支持空清单、中文路径、变量、外部修改冲突和保存不启动，保留备份及回退路径。
-2. 注册、重连、端口归属、异常恢复、退出范围、Redis 保存停机和数据库拦截不弱于稳定版。CLI 和网页写操作也要遵守停机保护。
-3. 验证 Windows GUI 子系统下的控制台输入输出、退出码、双击无黑窗、重复启动和运行库缺失提示。
-4. 更新检测通过下一次发行的全部检查。固定依赖、核对第三方许可和完整发布清单，先在新目录试用。
+## 复现历史实验
 
 复现实验需要 Windows x64、Rust MSVC、Visual C++ 构建工具、Windows SDK、Node.js、PowerShell 7.2 以上和 WebView2。先确认 `49930` 和 `49931` 空闲。在仓库根目录运行以下命令。
 

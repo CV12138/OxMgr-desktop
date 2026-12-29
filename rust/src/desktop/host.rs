@@ -212,7 +212,10 @@ pub fn window(cfg: AppConfig, check: bool) -> Result<()> {
         }
     });
     let window = WindowBuilder::new()
-        .with_title("OxMgr Desktop · Rust 候选")
+        .with_title(concat!(
+            "OxMgr Desktop · Rust 候选 ",
+            env!("CARGO_PKG_VERSION")
+        ))
         .with_inner_size(LogicalSize::new(1220., 790.))
         .with_min_inner_size(LogicalSize::new(840., 560.))
         .with_visible(!check)

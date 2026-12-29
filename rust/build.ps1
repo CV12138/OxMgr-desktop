@@ -3,6 +3,8 @@ param(
     [string]$Upstream,
     [switch]$Test,
     [string]$TestRedis,
+    [string]$TestMySQL,
+    [switch]$PackageOnly,
     [switch]$PrepareOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -22,6 +24,10 @@ $stage = "$job\upstream"
 $source = "$PSScriptRoot\upstream"
 if ($TestRedis) {
     $TestRedis = (Resolve-Path -LiteralPath $TestRedis).Path
+    $Test = $true
+}
+if ($TestMySQL) {
+    $TestMySQL = (Resolve-Path -LiteralPath $TestMySQL).Path
     $Test = $true
 }
 if (!$Upstream) {
@@ -63,23 +69,17 @@ try {
     if ($Test) {
         $files = (Get-ChildItem 'src\desktop\*.rs').FullName
         Invoke-Checked rustfmt (@('--edition','2021','--config','skip_children=true','--check','build.rs','src/main.rs') + $files)
-        Invoke-Checked cargo @('test','--locked','--features','verification','--bin','OxMgrDesktop','--','desktop::','oxfile::','env_expand::','storage::','commands::apply::','--test-threads=1')
+        Invoke-Checked cargo @('clippy','--locked','--bin','OxMgrDesktop','--','-D','warnings')
+        Invoke-Checked cargo @('clippy','--locked','--features','verification','--bin','OxMgrDesktop','--','-D','warnings')
+        Invoke-Checked cargo @('test','--locked','--features','verification','--bin','OxMgrDesktop','--','desktop::','oxfile::','env_expand::','storage::','commands::apply::','commands::validate::','schedule::','process_manager::scheduled::','process_manager::tests::cron::','--test-threads=1')
         Invoke-Checked cargo @('build','--locked','--features','verification')
-        & "$PSScriptRoot\tests\integration.ps1" -TestRedis $TestRedis
+        & "$PSScriptRoot\tests\integration.ps1" -TestRedis $TestRedis -TestMySQL $TestMySQL
     }
     Invoke-Checked cargo @('build','--locked','--release')
     if ($Test) {
         & "$PSScriptRoot\tests\production.ps1" -Binary "$env:CARGO_TARGET_DIR\release\OxMgrDesktop.exe"
     }
-    $preview = "$lab\rust-preview"
-    $binary = "$preview\OxMgrDesktop.exe"
-    if (Get-Process -Name OxMgrDesktop -ErrorAction SilentlyContinue | Where-Object Path -eq $binary) {
-        throw 'Please exit the preview and its daemon before replacing the preview executable'
-    }
-    New-Item -ItemType Directory -Path $preview -Force | Out-Null
-    Copy-Item -LiteralPath 'target\release\OxMgrDesktop.exe' -Destination $binary -Force
-    Get-FileHash -LiteralPath $binary
-    Write-Output "Preview ready in $preview"
+    & "$PSScriptRoot\package.ps1" -Binary "$env:CARGO_TARGET_DIR\release\OxMgrDesktop.exe" -Stage $job.FullName -Test:$Test -PackageOnly:$PackageOnly
 } finally {
     Pop-Location
     $env:CARGO_TARGET_DIR = $oldTarget

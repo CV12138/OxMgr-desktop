@@ -1,6 +1,6 @@
 # OxMgr Desktop 开发路线
 
-[返回首页](README.md) · [正式版本](https://github.com/CV12138/OxMgr-desktop/releases) · [提出建议](https://github.com/CV12138/OxMgr-desktop/issues/new/choose)
+[返回首页](README.md) · [工程交接](docs/handoff.md) · [验证范围](docs/verification.md) · [历史发行](https://github.com/CV12138/OxMgr-desktop/releases) · [提出建议](https://github.com/CV12138/OxMgr-desktop/issues/new/choose)
 
 轻量、便携、免安装的本地开发服务管理器。先支持 Windows，保留未来跨平台的可能性。
 
@@ -12,7 +12,7 @@
 - [x] 定时任务实际运行、历史、暂停和恢复
 - [x] 定时重启和失败保护
 - [x] 周期健康命令、连续失败阈值和重启预算
-- [ ] 可复现的本地候选包、试用指南和工程交接
+- [x] 可复现的本地候选包、试用指南和工程交接
 
 ### 2026-12-29 第一批
 
@@ -35,6 +35,12 @@
 ### 2026-12-29 第五批
 
 MySQL 8.0.11 的独立程序副本通过 `-DatabaseOnly -TestMySQL` 和完整回归。使用全新数据目录、临时认证、回环端口，实测主进程与监听子进程 PID 不同。外部脚本核对路径、父子关系、监听和 SQL 数据目录，错误目录被拒绝。重启后回读 InnoDB 记录，最终正常停机并释放端口。未接管系统服务，未验证活跃事务、复制或其他版本。
+
+### 2026-12-29 第六批
+
+根目录 `build.ps1` 现只构建 Rust，历史构建脚本另存。`-Test -PackageOnly` 配合两套隔离数据库通过 73 项定向单测与 17 组进程、桌面和打包检查。单独联网测试查询到正式版 v0.1.0。补测计划与健康同时失败、延迟退出和 always 组合，暂停后未重复执行停止命令，也未自动拉起。为给慢机器留出状态采样时间，任务回归改为每 2 秒执行耗时 2.55 秒的进程。
+
+默认构建生成 `out/OxMgr-Desktop-Candidate` 和 `release/OxMgr-Desktop-Candidate-win-x64.zip`。优化版解压后使用 `portable-demo` 实测启停、重启、健康、日志和独立状态。`rust/tests/window.ps1` 在隔离桌面无参数启动该 ZIP 内的 EXE，标题、缓存、更新标记和重复打开通过。详见[工程交接](docs/handoff.md)。仍待用户试用、真实系统对话框、长时间运行和[发布前检查](docs/release-checklist.md)。没有新 Release。
 
 ## 维护约定
 
@@ -83,13 +89,13 @@ MySQL 8.0.11 的独立程序副本通过 `-DatabaseOnly -TestMySQL` 和完整回
 - [x] 区分桌面版本和核心版本
 - [x] 完善单元测试、集成测试
 - [x] GitHub Actions 自动构建与候选包校验（[首次双构建通过](https://github.com/CV12138/OxMgr-desktop/actions/runs/52052360971)）
-- [ ] GitHub Actions 发行流程（已实现按标签创建草稿，待下次授权发版验证，保留发布前人工审核）
+- [ ] Rust 发行流程待单独确认，当前 CI 只有只读验证权限
 - [x] 完善 CHANGELOG、贡献指南
 - [x] 建立发布前检查清单
 
 ## 第四阶段 · 服务管理功能
 
-本阶段勾选项已在 [Rust 预览窗口](docs/rust-preview.md)隔离验证。复制表单和合并日志也进入共享面板。手工修改文件后点击刷新，已停止的旧登记由用户确认移除。系统文件打开与保存对话框只验证了目标解析，仍需人工验收。
+本阶段勾选项已在 [Rust 桌面窗口](docs/rust-preview.md)隔离验证。复制表单和合并日志也进入共享面板。手工修改文件后点击刷新，已停止的旧登记由用户确认移除。系统文件打开与保存对话框只验证了目标解析，仍需人工验收。
 
 - [x] 删除服务（仅移除已停止服务的登记，保留数据和日志）
 - [x] 重命名服务（需先停机）
@@ -119,9 +125,8 @@ MySQL 8.0.11 的独立程序副本通过 `-DatabaseOnly -TestMySQL` 和完整回
 ## 第六阶段 · 便携性与使用体验
 
 - [ ] 后续版本再考虑快装和可编辑的常用环境清单
-
-- [x] [相对路径支持](docs/rust-preview.md#便携路径)（Rust 预览版）
-- [x] 程序目录变量 `${OXMGR_DESKTOP_DIR}`（Rust 预览版）
+- [x] [相对路径支持](docs/rust-preview.md#便携路径)
+- [x] 程序目录变量 `${OXMGR_DESKTOP_DIR}`
 - [ ] 配置导入与导出
 - [ ] 敏感配置独立存储
 - [ ] 换机路径自动适配
@@ -133,14 +138,14 @@ MySQL 8.0.11 的独立程序副本通过 `-DatabaseOnly -TestMySQL` 和完整回
 
 ## 下一次正式发布前 · 更新检测
 
-该项独立于各阶段。已在 C# 开发版和共享 React 面板中验证。Rust 预览版已实测 GitHub 请求，默认浏览器跳转仍需单独复测。v0.1.0 和早期只读实验不含此功能。[查看更新检测验证记录](docs/verification.md#更新检测)
+该项独立于各阶段。Rust 候选版已实测 GitHub 请求，默认浏览器跳转仍需单独复测。v0.1.0 和早期只读实验不含此功能。[查看更新检测验证记录](docs/verification.md#更新检测)
 
 - [x] 启动后异步检查 GitHub Releases
 - [x] 每 24 小时最多自动检查一次
 - [x] 只检查正式发行版本
 - [x] 正确比较语义化版本号
 - [x] 在右下角显示轻量更新提示
-- [x] 点击后通过默认浏览器打开发行页
+- [ ] 点击后通过默认浏览器打开发行页（已实现，待人工复测）
 - [x] 支持关闭提示
 - [x] 支持手动检查更新
 - [x] 网络异常静默处理

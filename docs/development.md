@@ -1,75 +1,56 @@
 # 从源码构建
 
-[返回使用指南](../README.md) · [安装与功能验证](verification.md)
+[返回首页](../README.md) · [交接说明](handoff.md) · [验证记录](verification.md)
 
-如果只想在另一台电脑使用，请直接下载 [Windows x64 免安装包](https://github.com/CV12138/OxMgr-desktop/releases/latest/download/OxMgr-Desktop-win-x64.zip)。GitHub 自动生成的 Source code 压缩包需要自行构建。
+当前开发和持续集成只构建 Rust。Windows x64 本机使用 Rust 1.95.0 MSVC、Node.js 22、npm、Git、PowerShell 7.2 以上、Visual Studio C++ 构建工具与 Windows SDK。窗口测试需要 WebView2。首次构建会访问 GitHub、npm 和 crates.io。建议用较短的本地路径克隆。
 
-## 环境准备
+## 常用命令
 
-- Windows x64，.NET Framework 4.8，Windows PowerShell 5.1 或 PowerShell 7。脚本使用系统 `Framework64\v4.0.30319\csc.exe`。
-- Git 和带 npm 的 Node.js。推荐 Node.js 22.12 或更新的受支持 LTS 版本，已使用 22.23.2 构建。
-- 首次构建需要访问 GitHub Releases、NuGet 和 npm。运行窗口另需 WebView2 运行库。
-
-在 PowerShell 中执行以下命令。
+在仓库根目录打开 PowerShell 7，按需选择一条。
 
 ```powershell
-git clone https://github.com/CV12138/OxMgr-desktop.git
-Set-Location OxMgr-desktop
-.\build.ps1 -Test
+.\build.ps1
+.\build.ps1 -Test -PackageOnly
+.\build.ps1 -PrepareOnly
+.\build.ps1 -Test -TestRedis 'C:\tools\redis\redis-server.exe' -TestMySQL 'C:\tools\mysql-8.0.11'
 ```
 
-构建成功后，双击 `out\OxMgr-Desktop\OxMgrDesktop.exe`。日常使用固定在这个目录，服务清单保存在同目录的 `oxfile.toml`。再次构建前，在该副本选择「退出管理器」或「停止全部服务并退出」。如果希望保留当前运行状态，可以使用 `.\build.ps1 -PackageOnly` 单独打包。
-
-## 构建参数与产物
-
-| 参数 | 用途 |
+| 参数 | 行为 |
 | --- | --- |
-| `-Test` | 运行隔离测试，覆盖配置保存、服务操作、重新连接与退出 |
-| `-Test -TestRedis 'C:\tools\redis\redis-server.exe'` | 额外使用临时配置和数据测试 Redis |
-| `-PackageOnly` | 生成 ZIP 和校验文件，跳过更新 `out` |
-| `-Engine 'C:\tools\oxmgr\oxmgr.exe'` | 指定官方 OxMgr 0.7.0 Windows x64 MSVC 版可执行文件 |
-| `-SkipWeb` | 复用已有 `web\dist` 和 `web\node_modules`，仅适用于前端和依赖都未改动的本地构建 |
+| 默认 | 从固定上游还原源码、应用补丁、执行 `npm ci` 和 TypeScript 检查、打包面板、`cargo build --locked --release`、生成并回读 ZIP，更新本地候选目录。 |
+| `-PackageOnly` | 生成 ZIP 和校验文件，不写 `out`。推荐用于 CI 和日常回归。 |
+| `-Test` | 增加 Rust 格式、两种特性的 Clippy、定向单测、隐藏 WebView2 和独立进程测试、发行构建检查及 ZIP 解压运行。 |
+| `-TestRedis` | 自动启用 `-Test`。指定可信 Redis 5.0.14.1 EXE。复制程序，用随机口令、新配置和空目录运行。 |
+| `-TestMySQL` | 自动启用 `-Test`。指定可信 MySQL 8.0.11 根目录，包含 `bin` 和 `share`。只复制程序、DLL 和资源，独立初始化。 |
+| `-PrepareOnly` | 生成 `rust/upstream`、`rust/docs/examples` 和面板资源后返回，适合直接使用 Cargo 调试。 |
+| `-Upstream` | 指定本地上游 Git 仓库，必须包含 `rust/upstream.json` 对应的标签和提交。脚本使用 Git archive，不使用工作树改动。 |
 
-脚本优先使用显式指定的引擎，再查找 `.deps\engine\oxmgr.exe` 和 `out\OxMgr-Desktop\oxmgr.exe`。找不到时自动下载 [OxMgr v0.7.0](https://github.com/Vladimir-Urik/OxMgr/releases/tag/v0.7.0) 的官方压缩包。引擎和 NuGet 依赖使用脚本内固定的 SHA-256 校验，前端使用 `npm ci` 和仓库的锁文件。如果校验失败，请先核对下载来源和版本，确认缓存文件损坏后仅清除对应文件再试。
+编译产物位于 `rust/target/release/OxMgrDesktop.exe`，候选目录位于 `out/OxMgr-Desktop-Candidate`，传输包位于 `release/OxMgr-Desktop-Candidate-win-x64.zip`。构建不会读取现有运行目录来制作 ZIP。重复构建保留候选目录的配置和已有示例脚本，更新 EXE 前检测是否有该路径的运行实例。如需体验新示例，请在新目录解压。旧 Demo 和过往试验目录保持原状。
 
-- `out\OxMgr-Desktop\` 用于本地运行。构建保留已有的服务清单、状态、日志和 WebView2 用户数据。
-- `release\OxMgr-Desktop-win-x64.zip` 从独立暂存目录打包，清单来自 `oxfile.example.toml`。同目录的 `.zip.sha256` 记录校验值。
-- `.deps\` 保存构建缓存，`.lab\` 保存隔离测试的临时目录。运行目录和测试目录都可能包含敏感信息，请勿提交。
+测试用到 `49930/49931`、`39337–39339`，可选 Redis 用 `38818`，可选 MySQL 用 `39360` 并预留 `39361`。解压后的优化版测试必须独占 `47930/47931`。如已占用，请用原管理器完成正常退出，或先只运行下方的定向测试。避免同机并发运行多组集成测试。临时文件位于 `.lab`，可能含凭据、数据库和日志，不要上传。
 
-## 代码结构
+## 验证 ZIP 的无参数窗口
 
-`src\` 中的 C# 代码负责 WinForms 窗口、WebView2、配置校验以及 OxMgr 进程控制。`web\` 基于上游 React 面板，静态资源由 Vite 构建后嵌入桌面 EXE。实时状态和日志仍来自 OxMgr。表单和启停操作依赖桌面程序提供的消息接口，请在完整桌面窗口中验证这些交互。
+执行 `.\rust\tests\window.ps1`。脚本校验本机构建的 ZIP，解压到独立目录，用 Win32 创建不切换前台的临时桌面，在该桌面无参数启动优化版。核对窗口标题、WebView2 目录、更新检查标记、重复启动的退出码和管理端 PID。最后让测试窗口的消息循环退出，使用 `daemon stop` 关闭空闲的测试管理端。此步骤需要本机交互式 Windows 会话、可用的 WebView2 和空闲的 `47930/47931`，不加入常规 CI。正常退出弹窗另由隐藏 WebView2 交互测试覆盖。
 
-提交修改前运行 `.\build.ps1 -Test`，再按[安装验证](verification.md)从 ZIP 解压到新目录检查首次运行。对外提供的包应只含空白清单、程序、依赖、文档和许可文件。
-
-## 同步上游和验证发行包
-
-在源码根目录使用 PowerShell 7.2 或更新版本运行下列命令。脚本通过 GitHub 公共接口检查上游标签是否仍对应实验锁定的提交，列出版本差异和涉及的模块。它只读取上游信息，更新版本由维护者审核后提交。
+## 定向调试
 
 ```powershell
-.\scripts\check-upstream.ps1
-.\scripts\check-upstream.ps1 -Target master
-.\experiments\windows-rust\verify.ps1
+.\build.ps1 -PrepareOnly
+Set-Location rust
+$env:CARGO_PROFILE_DEV_DEBUG = '0'
+cargo test --locked --features verification --bin OxMgrDesktop -- desktop:: oxfile:: env_expand:: storage:: commands::apply:: commands::validate:: schedule:: process_manager::scheduled:: process_manager::tests::cron:: --test-threads=1
+cargo build --locked --features verification
+.\tests\integration.ps1 -PanelOnly
+.\tests\integration.ps1 -TimersOnly
+.\tests\integration.ps1 -DatabaseOnly -TestMySQL 'C:\tools\mysql-8.0.11'
+cargo test --locked --features verification --bin OxMgrDesktop -- desktop::updates::tests::live_release_check --ignored --exact --nocapture
 ```
 
-默认比较最新正式版，也可用 `-Target` 指定标签或完整提交。升级时先审查差异，尤其是状态格式、IPC、生命周期和面板协议。当前预览工程使用 `rust/upstream.json`、`rust/patches/desktop.patch` 和 `rust/Cargo.lock`。按[预览版开发指南](rust-preview.md)重新构建和验证。`experiments/windows-rust` 保留第二阶段原始基线。稳定宿主升级时另行核对引擎接口、版本检查、官方下载地址、压缩包和 EXE 的 SHA-256。任一兼容性检查失败时不要替换稳定引擎。
+`-TimersOnly` 只运行健康检查及多种自动恢复条件的组合测试。完整计划任务和定时重启请运行无筛选的 `.\tests\integration.ps1`。联网检查单独执行，需要能访问 GitHub。不要在用户目录中运行测试或将 `verification` 特性打入试用包。
 
-构建结束后自动检查发行包，具体项目见[发布前检查清单](release-checklist.md)。从 GitHub 下载后也可以手工运行以下命令。
+## CI 和维护
 
-```powershell
-.\scripts\test-package.ps1 -Zip .\release\OxMgr-Desktop-win-x64.zip
-```
+[Windows 工作流](../.github/workflows/windows.yml) 在推送到 main、拉取请求或手动触发时，使用只读权限执行 `.\build.ps1 -Test -PackageOnly`。CI 不下载数据库，不创建标签、草稿或 Release。核心版本核对可用 `.\scripts\check-upstream.ps1`，补丁生成和审查流程见[交接说明](handoff.md)。
 
-此脚本验证当前源码对应的发行包。旧版本包含的文件可能不同，请按对应标签的校验值和说明验证。
-
-## 服务停机回归
-
-[单机 MinIO 验证](verification.md#minio)使用独立的 `scripts/test-minio.ps1`。本机提供可信的服务端和客户端程序，不需要传入已有数据目录、别名或口令。此项测试不会进入发行包或常规 CI。
-
-[Qdrant 停机验证](verification.md#qdrant)使用 Python 标准库。检查脚本的退出码以及 HTTP 服务器的停机日志。数据读回成功并不代表在途请求能够完成。
-
-## GitHub Actions
-
-[Windows 工作流](https://github.com/CV12138/OxMgr-desktop/actions/workflows/windows.yml)在主分支推送和拉取请求时分别验证 C# 和 Rust。普通运行只有读取代码的权限，C# 候选包与 SHA-256 作为构建产物保留七天。Rust 任务跑隔离窗口，但不下载 Redis 或上传预览二进制。发布前在本机补做 Redis 测试。
-
-正式发布另需授权。维护者可从已批准的稳定版本标签手动运行工作流并选择创建草稿。检查桌面版本、两项构建、校验和与标签提交后，仅创建草稿。按[发布清单](release-checklist.md)复核说明、产物和授权后再发布。普通推送、拉取请求和创建标签都不会自动发布。
+历史 C# 宿主在 `src/`，原构建入口保留为 `build-csharp-demo.ps1`，旧工作流保存在 `scripts/windows-csharp-demo.yml.disabled`。它们仅供历史查阅。不要用旧构建脚本更新 Rust 候选目录。
