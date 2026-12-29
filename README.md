@@ -40,21 +40,22 @@ pwsh -NoProfile -File .\build.ps1
 
 ## 开发目录
 
-仓库根目录就是 Rust 工程，`Cargo.toml` 指向 `src/main.rs`。首次使用 Cargo 或更新上游和面板后，先在根目录运行 `.\build.ps1 -PrepareOnly`。
+仓库根目录就是 Rust 工程，`Cargo.toml` 指向 `src/main.rs`。已包含 OxMgr 核心源码和可嵌入的前端资源。在 Windows x64 上可直接执行 `cargo check --locked`、`cargo build --locked` 和 `cargo test --locked`。修改面板或打包时再运行 `.\build.ps1`。
 
 | 路径 | 内容 |
 | --- | --- |
+| [src](src/) | OxMgr 核心、进程管理、调度与守护进程 |
 | [src/desktop](src/desktop/) | Windows 宿主、服务管理、配置和日志 |
 | [web](web/) | React 面板与桌面交互 |
-| [upstream.json](upstream.json) 和 [patches](patches/) | 固定的 OxMgr 版本和本地补丁 |
+| [Cargo.toml](Cargo.toml) | 桌面版本、依赖、上游引擎版本和基线提交 |
 | [tests](tests/) | WebView2、进程、数据库副本和打包验证 |
 | [examples](examples/) | 可编辑的服务配置和停机脚本示例 |
 | [scripts](scripts/) | 上游核对和 ZIP 打包 |
 
 ## 文档和反馈
 
-[开发路线](ROADMAP.md) · [验证记录](docs/verification.md) · [架构与工程交接](docs/handoff.md) · [发布前检查](docs/release-checklist.md) · [更新记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
+[开发路线](ROADMAP.md) · [同步上游与引入修复](docs/upstream.md) · [验证记录](docs/verification.md) · [架构与工程交接](docs/handoff.md) · [发布前检查](docs/release-checklist.md) · [更新记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
 
 欢迎通过 [GitHub Issues](https://github.com/CV12138/OxMgr-desktop/issues/new/choose) 提交脱敏后的复现步骤、Windows 版本、桌面与引擎版本。
 
-桌面新增代码采用 [MIT](LICENSE)。上游 OxMgr 的许可见 [licenses/OxMgr.txt](licenses/OxMgr.txt)。其他依赖遵循各自的许可证。
+桌面新增代码采用 [MIT](LICENSE)。OxMgr 核心及面板基于 Vladimír Urík 的 [v0.7.0 源码](https://github.com/Vladimir-Urik/OxMgr/tree/632b69dc184ab493f3a969bbae6c8e3b46c9beb9)，许可见 [licenses/OxMgr.txt](licenses/OxMgr.txt)。其他依赖遵循各自的许可证。

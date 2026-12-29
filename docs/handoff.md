@@ -4,7 +4,7 @@
 
 ## 运行架构
 
-根目录是 Windows x64 Rust 工程，`src/main.rs` 是唯一的二进制入口。桌面版本来自 `Cargo.toml`，核心由 `upstream.json` 固定到 [OxMgr v0.7.0](https://github.com/Vladimir-Urik/OxMgr/tree/v0.7.0)。C# 源码和测试源码只在 `legacy/csharp/` 备份，Rust 构建、测试和分发均不依赖它们。
+根目录是 Windows x64 Rust 工程，`src/main.rs` 是唯一的二进制入口。桌面版本来自 `Cargo.toml`，核心由同一清单的 `[package.metadata.oxmgr]` 记录来源，当前基线为 [OxMgr v0.7.0](https://github.com/Vladimir-Urik/OxMgr/tree/v0.7.0)。C# 源码和测试源码只在 `legacy/csharp/` 备份，Rust 构建、测试和分发均不依赖它们。
 
 1. 双击 EXE 时，Tao 管理窗口，Wry 通过 WebView2 打开同目录管理端的回环页面。重复启动激活已有窗口。CLI 与桌面共用守护进程。
 2. 桌面通过受限消息桥向 Rust 宿主发出请求。宿主校验来源，向管理端发送经过认证的 IPC 操作。HTTP 面板只读，日志和状态经 WebSocket 推送。
@@ -13,15 +13,17 @@
 
 ## 目录与调用关系
 
+核心与官方保持相同的 `src/` 路径。同步操作、版本记录、冲突处理与回退见[维护上游](upstream.md)。
+
 | 文件 | 职责 |
 | --- | --- |
-| `build.ps1`、`scripts/package.ps1` | 准备上游、编译与验证、白名单打包。`upstream/` 与 `web/dist/` 是生成物。 |
+| `build.ps1`、`scripts/package.ps1` | 重建面板、编译、验证和白名单打包。`web/dist/` 与源码一起提交。 |
 | `src/main.rs`、`src/desktop/mod.rs` | 同一 EXE 按参数进入桌面、CLI 或 daemon。设置相对根目录、配置、临时目录和 WebView2。请求经认证 IPC 到守护进程的 `dispatch` 和 `execute`。 |
 | `src/desktop/host.rs`、`bridge.js`、`platform.rs` | Wry/Tao 宿主、同源限制、目录级单窗口事件、Windows 监听 PID 与启动句柄。桌面会话按 activation 识别本窗口启动的进程，自动换 PID 后仍能正确退出。 |
 | `config.rs`、`offline.rs` | 保留 TOML 原文和注释，用 revision 防外部改动覆盖，写入前备份。冷启动检查旧 PID，存活或身份不明时中止。需要恢复时留存 `state/state.json.before-recovery`。 |
 | `adapter.rs`、`lifecycle.rs` | 程序预检、TCP 就绪、停止策略、原句柄退出确认与结果记录。 |
 | `generic.rs`、`platform.rs` | Windows 窗口关闭、独享控制台检查、进程句柄和 TCP 监听 PID 核验。 |
-| `monitor.rs`、`patches/desktop.patch` | 上游管理器接入异步健康 JoinSet、退出事件、时钟、计划执行、重启和停机保护。`monitor.rs` 用路径属性编入 `process_manager` 内部，减少对原有模块可见性的修改。 |
+| `src/desktop/monitor.rs`、`src/process_manager.rs` | 上游管理器接入异步健康 JoinSet、退出事件、时钟、计划执行、重启和停机保护。`monitor.rs` 用路径属性编入 `process_manager` 内部，减少对原有模块可见性的修改。 |
 | `web/src/desktop.ts`、`components` | React 的桌面桥、配置与登记合并、表单、批量、日志和窗口退出。服务快照、历史和实时日志复用上游 HTTP 和 WebSocket。普通浏览器没有桌面写权限。 |
 | `tests`、`examples` | 隔离回归和可供用户审查的外部停机示例。`tests/fixtures/probe.rs` 仅作为独立测试进程编译。 |
 
@@ -55,33 +57,3 @@
 ```
 
 `logs` 返回日志路径。桌面窗口提供实时日志。自动测试用 `ProcessStartInfo` 重定向 UTF-8 管道，检查退出码。集成测试失败时，先看首行的临时目录和该目录的日志，确认两个监听者都指向测试 EXE。只可用测试副本处理自己启动的服务。若 MySQL 仍在运行，请保留独立测试目录中的 `client.ini`，核对实例后正常停机，最后再处理临时凭据。测试输出和目录不要提交。
-
-## 维护上游补丁
-
-基线为 `632b69dc184ab493f3a969bbae6c8e3b46c9beb9`。先运行 `.\build.ps1 -PrepareOnly` 获取上游。以下步骤从固定提交创建独立 LF 工作树，不会触碰上游检出或运行目录。每次先检查上一步退出码，应用失败立即停止。
-
-```powershell
-$repo = $PWD.Path
-$pin = Get-Content .\upstream.json -Raw | ConvertFrom-Json
-$source = "$repo\.lab\upstream-v$($pin.version)"
-$patch = "$repo\patches\desktop.patch"
-$work = New-Item -ItemType Directory "$repo\.lab\patch-$([guid]::NewGuid().ToString('N'))"
-git -C $source -c core.autocrlf=false archive --format=zip "--output=$work\src.zip" $pin.commit src
-Expand-Archive -LiteralPath "$work\src.zip" -DestinationPath $work
-git -C $work init -q
-git -C $work config core.autocrlf false
-git -C $work add -- src
-git -C $work apply --unidiff-zero --whitespace=error $patch
-git -C $work add -N -- src
-```
-
-只在 `$work\src` 编辑需要改变的上游模块。`src/main.rs` 直接编入补丁生成的 `upstream/src/modules.rs`。该文件只声明所需的上游模块。升级时对照上游入口核实模块名。桌面模块直接在仓库的 `src/desktop/` 修改。新增上游文件后记得用 `git add -N` 将文件纳入补丁差异。确认工作树的基准索引仍是原版。重建补丁后检查差异，再从仓库根目录运行测试。
-
-```powershell
-git -C $work diff --check
-git -C $work diff --unified=0 "--output=$patch" -- src
-git diff -- patches/desktop.patch
-.\build.ps1 -Test -PackageOnly
-```
-
-升级上游时先看 `scripts/check-upstream.ps1` 和 `upstream.json`。零上下文补丁要逐块核对位置，尤其是 `daemon.rs`、`process_manager.rs`、`health.rs`、Windows 终止路径、持久化和 HTTP 权限。同步清单及锁文件后复测。不要用用户的真实状态目录试升级。
