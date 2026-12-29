@@ -2,7 +2,14 @@
 
 [返回首页](README.md) · [开发路线](ROADMAP.md) · [GitHub Releases](https://github.com/CV12138/OxMgr-desktop/releases)
 
-## 尚未发布 · Rust Windows 候选版
+## v0.2.0-rc.1 · 本地试用
+
+- 在 `devloop` 集成开发，`main` 用于正式发行。正式版目标为 `v0.2.0`。
+- 构建时自动从前端源码生成并嵌入面板，停止跟踪 `web/dist/`。从源码编译需要 Node.js 和 npm。试用包无需这些开发工具。
+- Windows CI 覆盖 `devloop`、`main` 和拉取请求，检查首次构建和构建后工作区状态。
+- 补充候选版本升级到同版本号正式版的比较测试。
+
+### 已纳入本轮试用的功能
 
 - 将 OxMgr v0.7.0 的官方 Git 历史与核心源码合入桌面工程，支持从纯源码直接执行 Cargo。构建不再下载或拼装上游源码，面板资源随源码提交。
 - 仓库根目录作为 Rust 工程，构建、测试和打包统一从根目录执行。使用 Rust 在独立 Windows 桌面验证 ZIP 的无参数启动和重复打开。

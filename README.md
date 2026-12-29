@@ -2,16 +2,18 @@
 
 用一个中文 Windows 窗口管理本机开发服务。把已有的免安装程序、参数、工作目录和环境变量登记到 `oxfile.toml`，按需启动、重启、停止和看日志。无需 Docker、WSL、虚拟机或 Windows 服务注册。
 
-**Windows x64 候选版尚未发布，可从源码构建。** 桌面版由 [CV12138](https://github.com/CV12138) 维护，使用 Rust、Wry、Tao 和 WebView2。核心和面板基于 [Vladimír Urík](https://github.com/Vladimir-Urik) 开发的 [OxMgr 0.7.0](https://github.com/Vladimir-Urik/OxMgr/tree/v0.7.0)。[查看贡献者](https://github.com/CV12138/OxMgr-desktop/graphs/contributors)
+**Windows x64 试用版 `v0.2.0-rc.1` 已进入验收阶段，尚未正式发布。** 桌面版由 [CV12138](https://github.com/CV12138) 维护，使用 Rust、Wry、Tao 和 WebView2。核心和面板基于 [Vladimír Urík](https://github.com/Vladimir-Urik) 开发的 [OxMgr 0.7.0](https://github.com/Vladimir-Urik/OxMgr/tree/v0.7.0)。[查看贡献者](https://github.com/CV12138/OxMgr-desktop/graphs/contributors)
+
+日常开发和试用请使用 [`devloop` 分支](https://github.com/CV12138/OxMgr-desktop/tree/devloop)。`main` 保留为默认分支，完成[发布前验收](docs/release-checklist.md)并确认后再合入。当前没有公开下载包。
 
 ## 在另一台电脑上运行
 
 **已有候选 ZIP** 时，用 `Get-FileHash .\OxMgr-Desktop-Candidate-win-x64.zip` 与随包的 `.sha256` 核对。完整解压到当前用户可写的新目录，双击 `OxMgrDesktop.exe`。需要 WebView2，可使用系统运行时或在程序目录放置固定版。ZIP 不含数据库、凭据或运行状态。
 
-**从 GitHub 获取当前代码** 时，在 Windows x64 上准备 Git、PowerShell 7.2 以上、Node.js 22、Rust MSVC、Visual C++ 构建工具和 Windows SDK。详见[构建说明](docs/development.md)。
+**从 GitHub 获取当前代码** 时，在 Windows x64 上准备 Git、PowerShell 7.2 以上、Node.js 22.12 或更新的 22.x、npm、Rust MSVC、Visual C++ 构建工具和 Windows SDK。详见[构建说明](docs/development.md)。
 
 ```powershell
-git clone https://github.com/CV12138/OxMgr-desktop.git
+git clone --branch devloop https://github.com/CV12138/OxMgr-desktop.git
 Set-Location OxMgr-desktop
 pwsh -NoProfile -File .\build.ps1
 ```
@@ -40,7 +42,7 @@ pwsh -NoProfile -File .\build.ps1
 
 ## 开发目录
 
-仓库根目录就是 Rust 工程，`Cargo.toml` 指向 `src/main.rs`。已包含 OxMgr 核心源码和可嵌入的前端资源。在 Windows x64 上可直接执行 `cargo check --locked`、`cargo build --locked` 和 `cargo test --locked`。修改面板或打包时再运行 `.\build.ps1`。
+仓库根目录就是 Rust 工程，`Cargo.toml` 指向 `src/main.rs`。仓库包含 OxMgr 核心和面板源码。准备好 Node.js、npm 和 Rust 工具链后可直接执行 `cargo check --locked`、`cargo build --locked` 和 `cargo test --locked`。Cargo 自动生成并嵌入面板，`web/dist/` 不提交。运行成品无需 Node.js 或 Rust。
 
 | 路径 | 内容 |
 | --- | --- |

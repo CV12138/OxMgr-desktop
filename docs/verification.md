@@ -2,6 +2,22 @@
 
 [操作指南](usage.md) · [复现命令](development.md) · [交接说明](handoff.md)
 
+## 2026-12-30 · v0.2.0-rc.1
+
+本轮在 `devloop` 进行。Windows x64，Rust 1.95.0 MSVC、Node.js 22.23.2、npm 10.9.8。开发分支的面板产物由构建生成。`main` 在发版合并前仍保留原有构建方式。
+
+| 检查 | 本机结果 |
+| --- | --- |
+| 全新源码目录 | 通过 `git archive` 导出到含中文与空格的目录，确认无 `web/dist`、`web/node_modules` 和 `target`。使用缓存，设置 `npm_config_offline=true`，依次运行 `cargo check`、`cargo build` 和 `cargo test`，都带 `--locked --offline`。339 项通过，联网用例单独运行。后两步复用首次生成的面板和依赖 |
+| 增量构建 | 在隔离副本修改 Rust 文件后，前端缓存时间不变。修改 `web/index.html` 后验证输出包含新标记。还原输入、修改及删除打包的 JS 后，`cargo check` 都能恢复原哈希，依赖未重装。改动 npm 锁文件后触发 `npm ci`，还原后再次通过 |
+| 版本比较 | 单测覆盖 `0.2.0-rc.1` 识别 `v0.2.0` 为可用更新。同版本正式版不提示，预发行版仍被忽略 |
+
+本机执行 `.\build.ps1 -Test -TestRedis <程序副本来源> -TestMySQL <程序目录>`。普通与验证模式 Clippy 通过，串行单测 339 项通过。22 组集成检查全部通过，包含两个尺寸的 WebView2、通用及自定义停机、计划和健康恢复、Redis 5.0.14.1 与 MySQL 8.0.11 的隔离副本停机和数据读回。单独运行 `live_release_check`，返回 `unpublished`。上游离线核对仍为 v0.7.0。未接管实际数据库。
+
+优化版和解压运行检查通过。另运行 `.\tests\window.ps1`，验证无参数窗口标题含 `0.2.0-rc.1`、WebView2 缓存、更新标记、重复打开和空闲退出。复核 ZIP 内 17 个文件以及本地候选配置哈希。试用包没有上传到 GitHub。
+
+**尚待试用和人工验收**。隔离测试不能代替真实日常使用。跨机器、重启与休眠、不同 DPI 和固定版 WebView2、默认浏览器跳转及安全迁移见[发布清单](release-checklist.md)。
+
 ## 2026-12-29 Rust 本地候选版 `0.1.0+rust.candidate.3`
 
 Windows x64、Rust 1.95.0 MSVC、Node.js 22、WebView2。执行 `.\build.ps1 -Test -PackageOnly -TestRedis <独立程序来源> -TestMySQL <8.0.11 程序目录>`。只从已安装程序位置复制必要程序和资源。测试在 `.lab` 的随机独立目录运行，未连接开发者数据库。以下为本机结果。

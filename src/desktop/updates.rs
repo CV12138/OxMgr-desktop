@@ -156,6 +156,14 @@ mod tests {
     }
 
     #[test]
+    fn release_candidate_can_upgrade_to_the_matching_stable_release() -> Result<()> {
+        let release = json!({"draft":false,"prerelease":false,"tag_name":"v0.2.0"});
+        assert_eq!(compare(&release, "0.2.0-rc.1")?["status"], "available");
+        assert_eq!(compare(&release, "0.2.0")?["status"], "current");
+        Ok(())
+    }
+
+    #[test]
     fn clock_rollback_interval_and_manual() -> Result<()> {
         let d = tempfile::tempdir()?;
         let path = d.path().join("checked");
