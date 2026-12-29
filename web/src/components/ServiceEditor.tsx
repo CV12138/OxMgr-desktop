@@ -44,6 +44,7 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
   const [stopCommand, setStopCommand] = useState(initial?.desktop_stop_command ?? "");
   const [port, setPort] = useState(initial?.desktop_port?.toString() ?? "");
   const [schedule, setSchedule] = useState(initial?.schedule ?? "");
+  const [cron, setCron] = useState(initial?.cron_restart ?? "");
   const [policy, setPolicy] = useState<ServiceConfig["restart_policy"]>(initial?.restart_policy ?? "never");
   const [env, setEnv] = useState(() => envText(initial?.env ?? {}));
   const [error, setError] = useState("");
@@ -100,6 +101,7 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
     setBusy(true);
     setError("");
     try {
+      if (desktop.management && schedule.trim() && cron.trim()) throw new Error("定时任务和定时重启只能填写一项。");
       const config = await desktop.save(revision, copying ? "" : initial?.name ?? "", {
         name: name.trim(), program: program.trim(), cwd: cwd.trim(), args: args.trim(),
         ...(desktop.management ? {
@@ -109,6 +111,7 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
           desktop_stop_command: stopCommand.trim(),
           desktop_port: port === "" ? null : Number(port),
           schedule: schedule.trim() || null,
+          cron_restart: cron.trim() || null,
         } : {}),
         restart_policy: policy, env: multiline && initial ? initial.env : parseEnv(env),
       });
@@ -210,6 +213,12 @@ export function ServiceEditor({ initial, revision, registered, onClose, onSaved 
                 <input id="schedule" value={schedule} onChange={e => setSchedule(e.target.value)}
                   placeholder="例如 0 3 * * *" />
                 <span className="hint">留空为常驻服务。启用后等到计划时间执行，上次未结束会跳过。</span>
+              </div>
+              <div className="field">
+                <label htmlFor="cron-restart">定时重启（UTC）</label>
+                <input id="cron-restart" value={cron} onChange={e => setCron(e.target.value)}
+                  placeholder="例如 0 4 * * *" />
+                <span className="hint">仅对运行中的常驻服务生效。请配置正确的停止命令。</span>
               </div>
             </div>
             <span className="hint">Cron 支持五段（分 时 日 月 周）或六段（秒在首位）。采用 UTC 时间，管理器退出后需重新启用。</span>

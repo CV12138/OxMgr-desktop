@@ -40,6 +40,8 @@ pub struct App {
     #[serde(default)]
     schedule: Option<String>,
     #[serde(default)]
+    cron_restart: Option<String>,
+    #[serde(default)]
     pending: bool,
 }
 
@@ -235,6 +237,7 @@ impl Config {
                     desktop_stop_command,
                     desktop_port,
                     schedule: spec.schedule.clone(),
+                    cron_restart: spec.cron_restart.clone(),
                     stop_timeout_secs: stop_timeout_secs.map(|s| s as u64),
                     namespace: spec.namespace.clone().unwrap_or_default(),
                     start_order: row
@@ -339,16 +342,25 @@ impl Config {
                     row.remove("stop_timeout_secs");
                 }
             }
-            if prev.is_none_or(|p| p.schedule != a.schedule) {
-                if let Some(expr) = a
-                    .schedule
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|v| !v.is_empty())
-                {
-                    row["schedule"] = value(expr);
+            for (key, prior, next) in [
+                (
+                    "schedule",
+                    prev.and_then(|p| p.schedule.as_deref()),
+                    a.schedule.as_deref(),
+                ),
+                (
+                    "cron_restart",
+                    prev.and_then(|p| p.cron_restart.as_deref()),
+                    a.cron_restart.as_deref(),
+                ),
+            ] {
+                if prior == next {
+                    continue;
+                }
+                if let Some(expr) = next.map(str::trim).filter(|v| !v.is_empty()) {
+                    row[key] = value(expr);
                 } else {
-                    row.remove("schedule");
+                    row.remove(key);
                 }
             }
             if prev.is_none_or(|p| p.desktop_stop_command != a.desktop_stop_command) {
@@ -417,6 +429,17 @@ impl Config {
             raw = raw.replace("\r\n", "\n").replace('\n', "\r\n");
         }
         let updated = Self::parse(path, raw)?;
+        if let Some(a) = app {
+            let saved = updated
+                .apps
+                .iter()
+                .find(|v| v.name == a.name)
+                .context("服务未保存")?;
+            ensure!(
+                saved.schedule == a.schedule && saved.cron_restart == a.cron_restart,
+                "计划继承自 [defaults]，请在 oxfile.toml 中调整默认值"
+            );
+        }
         ensure!(
             fs::read_to_string(path)? == self.raw,
             "配置已被修改，请刷新后重试"
@@ -449,6 +472,7 @@ mod tests {
             desktop_stop_command: String::new(),
             desktop_port: None,
             schedule: None,
+            cron_restart: None,
             pending: false,
         }
     }

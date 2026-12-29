@@ -51,7 +51,6 @@ pub fn preflight(spec: &StartProcessSpec, current: Option<u32>) -> Result<()> {
     ensure!(
         !spec.cluster_mode
             && !spec.watch
-            && spec.cron_restart.is_none()
             && !spec.wait_ready
             && spec.health_check.is_none()
             && spec.resource_limits.is_none()

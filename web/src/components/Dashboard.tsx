@@ -25,7 +25,7 @@ type Toast = { id: number; text: string; bad: boolean };
 const FILTERS: { id: Filter; label: string; accepts: (p: ManagedProcess) => boolean }[] = [
   { id: "all", label: "全部", accepts: () => true },
   { id: "running", label: "运行中", accepts: (p) => p.status === "running" },
-  { id: "issues", label: "异常", accepts: (p) => ISSUE_STATUSES.includes(p.status) || lastRunFailed(p) },
+  { id: "issues", label: "异常", accepts: (p) => ISSUE_STATUSES.includes(p.status) || lastRunFailed(p) || p.health_status === "unhealthy" || (p.status === "running" && !!p.last_error) },
   { id: "stopped", label: "已停止", accepts: (p) => p.status === "stopped" },
 ];
 

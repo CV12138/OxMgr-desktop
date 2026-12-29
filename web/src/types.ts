@@ -32,6 +32,7 @@ export interface ManagedProcess {
   cluster_instances: number | null;
   watch: boolean;
   cron_restart: string | null;
+  next_cron_restart?: number | null;
   /** Cron expression of a scheduled job; null for services. */
   schedule?: string | null;
   next_run_at?: number | null;

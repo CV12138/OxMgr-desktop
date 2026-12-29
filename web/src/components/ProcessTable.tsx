@@ -97,7 +97,7 @@ function Row({
   const paused = job && process.desired_state === "stopped";
   const lastRun = process.job_runs?.at(-1);
   const failed = ISSUE_STATUSES.includes(process.status) || (job && lastRun !== undefined && !lastRun.success);
-  const error = failed ? process.last_error ?? process.last_health_error : null;
+  const error = failed ? process.last_error ?? process.last_health_error : running ? process.last_error : null;
   const cpuWidth = Math.min(100, Math.max(running ? 3 : 0, process.cpu_percent * 4));
   const stop = (event: MouseEvent<HTMLTableCellElement>) => event.stopPropagation();
 
@@ -114,6 +114,9 @@ function Row({
             <span className="dot" />
             {paused ? "暂停" : statusLabel(process.status)}
           </span>
+          {process.cron_restart && <div className="job-tag" title="定时重启（UTC）">
+            <ClockIcon width={12} height={12} />重启 {process.cron_restart}
+          </div>}
           {job && (
             <div className="job-tag" title={`定时执行 "${process.schedule}"`}>
               <ClockIcon width={12} height={12} />

@@ -8,6 +8,7 @@ export interface ServiceConfig {
   desktop_stop_command?: string;
   desktop_port?: number | null;
   schedule?: string | null;
+  cron_restart?: string | null;
   name: string;
   program: string;
   args: string;
@@ -123,7 +124,10 @@ export function mergedServices(live: ManagedProcess[], apps: ServiceConfig[]): M
     for (const item of items) {
       const app = configured.get(item.name);
       item.missingStop = !!app && !app.desktop_stop_command;
-      if (app && !item.pid && item.status === "stopped") item.schedule = app.schedule;
+      if (app && !item.pid && item.status === "stopped") {
+        item.schedule = app.schedule;
+        item.cron_restart = app.cron_restart ?? null;
+      }
     }
     const order = new Map(apps.map((app, index) => [app.name, app.start_order ?? index]));
     items.sort((a, b) => (order.get(a.name) ?? Infinity) - (order.get(b.name) ?? Infinity));

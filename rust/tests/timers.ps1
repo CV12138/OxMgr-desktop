@@ -2,6 +2,50 @@ function Get-Record([string]$Name) {
     Invoke-Client @('status',$Name) | ConvertFrom-Json
 }
 
+function Test-CronRestart {
+    $dir = New-Item -ItemType Directory "$run\cron"
+    $app = @{
+        name='rotate'
+        program='./probe.exe'
+        args='serve'
+        cwd='cron'
+        env=@{}
+        restart_policy='on_failure'
+        desktop_stop_command='./probe.exe stop'
+        stop_timeout_secs=3
+        cron_restart='*/3 * * * * *'
+    }
+    $cfg = Invoke-Bridge 'load'
+    $app.schedule = '* * * * *'
+    Invoke-Bridge 'save' @{original='';revision=$cfg.revision;app=$app} -Fail | Out-Null
+    $app.Remove('schedule')
+    Set-Content "$dir\stop.mode" 'error'
+    $cfg = Invoke-Bridge 'save' @{original='';revision=$cfg.revision;app=$app}
+    $first = (Invoke-Client @('start','rotate') | ConvertFrom-Json).current.pid
+    try {
+        Wait-Condition 'cron refusal' { (Get-Record 'rotate').last_error -like '*定时重启失败*' }
+        $old = Get-Record 'rotate'
+        Assert-True ($old.pid -eq $first -and $old.status -eq 'running' -and !$old.restart_count) 'Failed cron restart lost process'
+    } finally { Set-Content "$dir\stop.mode" 'ok' }
+    Start-Sleep -Seconds 4
+    $paused = Get-Record 'rotate'
+    Assert-True ($paused.pid -eq $first -and !$paused.next_cron_restart -and $paused.last_error.Contains('暂停自动重启')) 'Failed cron retried'
+    $first = (Invoke-Client @('restart','rotate') | ConvertFrom-Json).current.pid
+    Wait-Condition 'successful cron restart' { (Get-Record 'rotate').restart_count -ge 1 }
+    $new = Get-Record 'rotate'
+    Assert-True ($new.pid -and $new.pid -ne $first -and !$new.last_error -and $new.next_cron_restart) 'Cron did not replace process'
+    Wait-Condition 'cron start log' { (Get-Content "$dir\events.txt") -contains "start $($new.pid)" }
+    $events = @(Get-Content "$dir\events.txt")
+    $ended = $events.IndexOf("exit $first")
+    Assert-True ($ended -gt 0 -and $events.IndexOf("start $($new.pid)") -gt $ended) 'New process launched before old exit'
+    Invoke-Client @('stop','rotate') | Out-Null
+    Start-Sleep -Seconds 4
+    $record = Get-Record 'rotate'
+    Assert-True (!$record.pid -and !$record.next_cron_restart -and $record.status -eq 'stopped') 'Cron revived stopped service'
+    Invoke-Bridge 'remove' @{name='rotate';revision=$cfg.revision} | Out-Null
+    Write-Output 'PASS cron refused conflict, preserved failed stop, next cycle replaced PID after exit, manual stop disarmed cron'
+}
+
 function Test-Schedule {
     $dir = New-Item -ItemType Directory "$run\scheduled"
     $app = @{

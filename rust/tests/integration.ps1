@@ -118,6 +118,7 @@ try {
         Test-CustomStop
         Test-StopProof
         Test-Schedule
+        Test-CronRestart
         Test-Batch
         Test-ExitScope
         if ($TestRedis) { Test-Recovery }
