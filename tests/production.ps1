@@ -5,9 +5,12 @@ $lab = (Resolve-Path "$PSScriptRoot\..\.lab").Path
 $dir = New-Item -Type Directory "$lab\production-$([guid]::NewGuid().ToString('N'))"
 $exe = Join-Path $dir 'OxMgrDesktop.exe'
 Copy-Item -LiteralPath $Binary -Destination $exe
-$engine = (Get-Content "$PSScriptRoot\..\upstream.json" -Raw | ConvertFrom-Json).version
-$manifest = Get-Content "$PSScriptRoot\..\Cargo.toml" -Raw
-$version = [regex]::Match($manifest,'(?m)^version = "([^"]+)"').Groups[1].Value
+$metadata = cargo metadata --no-deps --locked --format-version 1 --manifest-path "$PSScriptRoot\..\Cargo.toml"
+if ($LASTEXITCODE) {throw 'Cannot read Cargo metadata'}
+$package = ($metadata | ConvertFrom-Json).packages | Where-Object name -eq 'oxmgr-desktop'
+$engine = $package.metadata.oxmgr.version
+$version = $package.version
+if (!$engine -or !$version) {throw 'Missing engine or desktop version'}
 function Test-Argument([string]$Option, [string]$Expected, [int]$Code) {
     $info = [Diagnostics.ProcessStartInfo]::new($exe)
     $info.ArgumentList.Add($Option)

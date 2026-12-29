@@ -8,6 +8,11 @@ description = "OxMgr Desktop for Windows"
 publish = false
 autobins = false
 
+[package.metadata.oxmgr]
+version = "0.7.0"
+commit = "632b69dc184ab493f3a969bbae6c8e3b46c9beb9"
+repository = "https://github.com/Vladimir-Urik/OxMgr.git"
+
 [[bin]]
 name = "OxMgrDesktop"
 path = "src/main.rs"
@@ -16,7 +21,7 @@ path = "src/main.rs"
 verification = []
 
 [build-dependencies]
-serde_json = "1"
+toml = "1.1"
 
 [dependencies]
 semver = "1"

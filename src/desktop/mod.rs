@@ -1,5 +1,7 @@
 pub(crate) mod adapter;
 mod config;
+#[cfg(test)]
+pub(crate) mod fixtures;
 mod generic;
 mod host;
 pub(crate) mod lifecycle;

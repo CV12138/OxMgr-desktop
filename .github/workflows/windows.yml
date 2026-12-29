@@ -28,3 +28,6 @@ jobs:
           rustup toolchain install 1.95.0 --profile minimal --component clippy,rustfmt
           rustup show
           ./build.ps1 -Test -PackageOnly
+      - name: Verify embedded dashboard matches frontend sources
+        shell: pwsh
+        run: git diff --exit-code --stat -- web/dist

@@ -1,8 +1,28 @@
 #![windows_subsystem = "windows"]
 #![allow(dead_code)]
+mod bundle;
+mod cgroup;
+mod cli;
+mod commands;
+mod config;
+mod daemon;
 mod desktop;
-
-include!("../upstream/src/modules.rs");
+mod ecosystem;
+mod env_expand;
+mod errors;
+mod events;
+mod hash;
+mod history;
+mod ipc;
+mod js_config;
+mod logging;
+mod notify;
+mod oxfile;
+mod process;
+mod process_manager;
+mod schedule;
+mod storage;
+mod ui;
 
 fn main() {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
